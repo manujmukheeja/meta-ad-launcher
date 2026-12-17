@@ -89,12 +89,21 @@ class MetaClient:
     def post(self, path, params, files=None):
         return self._request("POST", path, params, files)
 
-    def get_all(self, path, **params):
-        """All rows of a list endpoint, following pagination."""
+    def get_all(self, path, on_page=None, page_size=100, **params):
+        """All rows of a list endpoint, following pagination. on_page(count) reports progress."""
         rows = []
-        for _ in range(50):
-            res = self.get(path, limit=100, **params)
+        for _ in range(500):
+            try:
+                res = self.get(path, limit=page_size, **params)
+            except MetaError as e:
+                # Meta asks for smaller pages when a response would be too big.
+                if page_size > 25 and (e.code == 1 or "reduce the amount" in str(e).lower()):
+                    page_size //= 4
+                    continue
+                raise
             rows += res.get("data", [])
+            if on_page:
+                on_page(len(rows))
             paging = res.get("paging", {})
             if not paging.get("next"):
                 break

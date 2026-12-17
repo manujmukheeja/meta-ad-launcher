@@ -12,7 +12,13 @@ FIELDS = {
     "ad": "id,name,status,effective_status,campaign_id,adset_id,"
           "creative{id,name,thumbnail_url},issues_info",
 }
-# Delivery states to download; archived and deleted objects are left out.
+# Delivery states to download. "live" is what is delivering or about to; "all" adds paused.
+# Archived and deleted objects are always left out.
+LIVE = {
+    "campaign": ["ACTIVE", "IN_PROCESS", "WITH_ISSUES"],
+    "adset": ["ACTIVE", "IN_PROCESS", "WITH_ISSUES"],
+    "ad": ["ACTIVE", "PENDING_REVIEW", "DISAPPROVED", "PREAPPROVED", "IN_PROCESS", "WITH_ISSUES"],
+}
 SHOWN = {
     "campaign": ["ACTIVE", "PAUSED", "IN_PROCESS", "WITH_ISSUES"],
     "adset": ["ACTIVE", "PAUSED", "CAMPAIGN_PAUSED", "IN_PROCESS", "WITH_ISSUES"],
@@ -43,21 +49,38 @@ def _results(actions, *types):
     return 0
 
 
-def download(client, account, preset="last_7d"):
-    """Everything the grid shows: objects at three levels plus their numbers for the period."""
+def download(client, account, preset="last_7d", scope="live", name="", progress=None):
+    """Everything the grid shows: objects at three levels plus their numbers for the period.
+    scope "live" keeps only delivering objects; name keeps only campaigns containing it."""
     if preset not in DATE_PRESETS:
         raise ValueError("Unknown date range")
+    if scope not in ("live", "all"):
+        raise ValueError("Unknown download scope")
+    say = progress or (lambda text: None)
+    statuses = LIVE if scope == "live" else SHOWN
+    name = (name or "").strip()
     info = client.get(account, fields="name,currency,timezone_name")
-    out = {"account": info, "factor": factor(info["currency"]), "preset": preset}
+    out = {"account": info, "factor": factor(info["currency"]), "preset": preset,
+           "scope": scope, "name": name}
     for level, edge in EDGES.items():
-        out[edge] = client.get_all(f"{account}/{edge}", fields=FIELDS[level],
-                                   effective_status=SHOWN[level])
+        params = {"fields": FIELDS[level], "effective_status": statuses[level]}
+        if name:
+            field = "name" if level == "campaign" else "campaign.name"
+            params["filtering"] = [{"field": field, "operator": "CONTAIN", "value": name}]
+        out[edge] = client.get_all(f"{account}/{edge}", page_size=500,
+                                   on_page=lambda n, e=edge: say(f"Downloading {e}: {n:,}"),
+                                   **params)
     out["insights"], out["insights_error"] = {}, None
     try:
         for level in EDGES:
-            rows = client.get_all(f"{account}/insights", level=level, date_preset=preset,
-                                  fields=f"{level}_id,spend,impressions,clicks,actions")
+            if not out[EDGES[level]]:
+                continue
+            say(f"Downloading numbers for {EDGES[level]}")
+            rows = _insights(client, account, level, preset, statuses[level], name)
+            wanted = {r["id"] for r in out[EDGES[level]]}
             for r in rows:
+                if r[f"{level}_id"] not in wanted:
+                    continue
                 acts = r.get("actions")
                 out["insights"][r[f"{level}_id"]] = {
                     "spend": float(r.get("spend", 0)),
@@ -71,6 +94,20 @@ def download(client, account, preset="last_7d"):
     except MetaError as e:  # numbers are nice to have; the objects still load
         out["insights_error"] = str(e)
     return out
+
+
+def _insights(client, account, level, preset, statuses, name):
+    fields = f"{level}_id,spend,impressions,clicks,actions"
+    filters = [{"field": f"{level}.effective_status", "operator": "IN", "value": statuses}]
+    if name:
+        filters.append({"field": "campaign.name", "operator": "CONTAIN", "value": name})
+    try:
+        return client.get_all(f"{account}/insights", page_size=500, level=level,
+                              date_preset=preset, fields=fields, filtering=filters)
+    except MetaError:
+        # Some accounts refuse the status filter; fall back to the name filter alone.
+        return client.get_all(f"{account}/insights", page_size=500, level=level,
+                              date_preset=preset, fields=fields, filtering=filters[1:])
 
 
 def check(change):

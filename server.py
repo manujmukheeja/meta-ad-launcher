@@ -247,6 +247,35 @@ def start_launch(spec, run_id):
     return {"run_id": state["run_id"]}
 
 
+def start_download(body):
+    """Downloads in the background; the page polls /api/run for progress and the data."""
+    cfg = for_account(load_config(), body.get("account"))
+    client = make_client(cfg)
+    state = {"run_id": uuid.uuid4().hex, "kind": "download", "status": "running",
+             "progress": "Starting download"}
+    claim(state["run_id"])
+    save_run(state)
+
+    def say(text):
+        state["progress"] = text
+        save_run(state)
+
+    def work():
+        try:
+            state["data"] = editor.download(
+                client, "act_" + cfg["AD_ACCOUNT_ID"], body.get("preset") or "last_7d",
+                body.get("scope") or "live", body.get("name") or "", say)
+            state["status"] = "finished"
+        except Exception as e:
+            state["status"], state["error"] = "stopped", str(e)
+        finally:
+            save_run(state)
+            BUSY.discard(state["run_id"])
+
+    threading.Thread(target=work, daemon=True).start()
+    return {"run_id": state["run_id"]}
+
+
 def start_edits(body):
     cfg = for_account(load_config(), body.get("account_id"))
     changes = body.get("changes") or []
@@ -355,11 +384,6 @@ class Handler(BaseHTTPRequestHandler):
                 page = "editor.html" if url.path == "/editor" else "index.html"
                 with open(os.path.join(ROOT, page), "rb") as f:
                     return self.send(200, f.read(), "text/html; charset=utf-8")
-            if url.path == "/api/editor/download":
-                q = parse_qs(url.query)
-                cfg = for_account(load_config(), q.get("account", [""])[0])
-                return self.send(200, editor.download(
-                    make_client(cfg), "act_" + cfg["AD_ACCOUNT_ID"], q.get("preset", ["last_7d"])[0]))
             if url.path == "/api/status":
                 cfg = load_config()
                 missing = [k for k in ("ACCESS_TOKEN", "PAGE_ID") if not cfg.get(k)]
@@ -428,6 +452,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, dry_run(body["spec"]))
             if self.path == "/api/launch":
                 return self.send(200, start_launch(body["spec"], body.get("run_id")))
+            if self.path == "/api/editor/download":
+                return self.send(200, start_download(body))
             if self.path == "/api/editor/apply":
                 return self.send(200, start_edits(body))
             if self.path == "/api/activate":

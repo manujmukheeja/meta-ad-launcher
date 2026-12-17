@@ -84,6 +84,9 @@ kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;paddi
   <select id="preset" aria-label="Date range">
     <option value="today">Today</option><option value="yesterday">Yesterday</option><option value="last_7d" selected>Last 7 days</option>
     <option value="last_14d">Last 14 days</option><option value="last_30d">Last 30 days</option><option value="this_month">This month</option><option value="last_month">Last month</option></select>
+  <select id="dlScope" aria-label="What to download" title="Live only is much faster on big accounts">
+    <option value="live" selected>Live only</option><option value="all">Live and paused</option></select>
+  <input id="dlName" placeholder="Campaign name contains (optional)" style="width:230px" title="Only download campaigns whose name contains this">
   <button id="download">Get latest from Meta</button>
   <span id="fetched" class="muted"></span>
   <button id="undo" title="Undo (Cmd+Z)">↶</button><button id="redo" title="Redo (Shift+Cmd+Z)">↷</button>
@@ -110,7 +113,7 @@ kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;paddi
       <div class="grp"><input id="affix" placeholder="Text"><button data-affix="pre">Add prefix</button><button data-affix="suf">Add suffix</button></div>
       <div class="grp" style="border:0"><select id="copyTo"></select><button id="copyApply">Duplicate</button><button id="revertSel">Revert</button><button id="clearSel" title="Clear selection">✕</button></div>
     </div>
-    <div class="gridwrap" id="gridwrap"><div class="empty" id="empty"><b>Choose an ad account and press "Get latest from Meta"</b>Your edits stay on this computer until you review and post them, just like Google Ads Editor.</div><table id="grid" hidden></table></div>
+    <div class="gridwrap" id="gridwrap"><div class="empty" id="empty"><b>Choose an ad account and press "Get latest from Meta"</b>Your edits stay on this computer until you review and post them, just like Google Ads Editor.<br><br>On a big account, start with <b>Live only</b>, or type part of a campaign name to download just those campaigns.</div><table id="grid" hidden></table></div>
     <div class="foot"><span id="footInfo"></span><span style="margin-left:auto">Tips: shift-click to select a range · <kbd>Cmd</kbd>+<kbd>Z</kbd> undo · edited cells are yellow</span></div>
   </section>
 </div>
@@ -493,14 +496,23 @@ async function download() {
   const pending = Object.keys(edits).length + copies.length;
   $("download").disabled = true; $("download").textContent = "Downloading…";
   try {
-    data = await api(`/api/editor/download?account=${account()}&preset=${$("preset").value}`);
+    const {run_id} = await api("/api/editor/download", {account: account(), preset: $("preset").value, scope: $("dlScope").value, name: $("dlName").value});
+    let state;
+    do {
+      await new Promise(r => setTimeout(r, 1200));
+      state = await api("/api/run?id=" + run_id);
+      $("fetched").textContent = state.progress || "";
+    } while (state.status === "running");
+    if (!state.data) throw new Error(state.error || "The download stopped");
+    data = state.data;
     data.fetched = new Date().toISOString();
     index();
     saveData();
-    // Drop edits for objects that no longer exist; keep the rest on top of the new copy.
-    for (const k of Object.keys(edits)) { const [l, id] = k.split(":"); if (!byId[l][id]) delete edits[k]; }
+    // Unposted edits are kept. Ones for items outside this download wait until they're shown again.
+    const hidden = Object.keys(edits).filter(k => { const [l, id] = k.split(":"); return !byId[l][id]; }).length;
     save(); render();
     if (pending) $("fetched").textContent += ` · ${pending} unposted change${pending > 1 ? "s" : ""} kept`;
+    if (hidden) alert(`${hidden} unposted change${hidden > 1 ? "s are" : " is"} for items not in this download (for example paused ones). ${hidden > 1 ? "They're" : "It's"} kept, and will show again when you download with "Live and paused".`);
   } catch (e) { alert("Couldn't download: " + e.message); }
   $("download").disabled = false; $("download").textContent = "Get latest from Meta";
 }
@@ -510,7 +522,7 @@ function saveData() {
 }
 function index() {
   byId = {}; for (const [l, L] of Object.entries(LEVELS)) byId[l] = Object.fromEntries(data[L.edge].map(r => [r.id, r]));
-  $("fetched").textContent = `Downloaded ${new Date(data.fetched).toLocaleString()}`;
+  $("fetched").textContent = `${data.scope === "all" ? "Live and paused" : "Live only"}${data.name ? ` · "${data.name}"` : ""} · downloaded ${new Date(data.fetched).toLocaleString()}`;
 }
 $("download").onclick = download;
 $("preset").onchange = () => data && download();

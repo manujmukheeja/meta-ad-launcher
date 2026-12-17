@@ -275,7 +275,8 @@ class EditorAccount(launcher.DryRunClient):
             return {i: {"account_id": "9" if i == "666" else "1"} for i in params["ids"].split(",")}
         return {"name": "Acct", "currency": "INR"}
 
-    def get_all(self, path, **params):
+    def get_all(self, path, on_page=None, page_size=100, **params):
+        self.calls.append({"endpoint": "GET " + path, "payload": params})
         if path.endswith("/insights"):
             level = params["level"]
             return [{f"{level}_id": "1", "spend": "10.5", "impressions": "100", "clicks": "3",
@@ -288,6 +289,19 @@ class EditorTests(unittest.TestCase):
         data = editor.download(EditorAccount(), "act_1")
         self.assertEqual((len(data["campaigns"]), data["factor"]), (1, 100))
         self.assertEqual(data["insights"]["1"]["installs"], 2)
+
+    def test_live_only_and_name_filter(self):
+        client = EditorAccount()
+        editor.download(client, "act_1", scope="live", name="Diwali")
+        ads = next(c["payload"] for c in client.calls if c["endpoint"] == "GET act_1/ads")
+        self.assertNotIn("PAUSED", ads["effective_status"])
+        self.assertEqual(ads["filtering"][0], {"field": "campaign.name", "operator": "CONTAIN",
+                                               "value": "Diwali"})
+        client = EditorAccount()
+        editor.download(client, "act_1", scope="all")
+        ads = next(c["payload"] for c in client.calls if c["endpoint"] == "GET act_1/ads")
+        self.assertIn("PAUSED", ads["effective_status"])
+        self.assertNotIn("filtering", ads)
 
     def test_apply_updates_and_copies(self):
         client = EditorAccount()

@@ -51,7 +51,9 @@ with file names you also drop into the page. `type` is `creative`, `partnership_
 The **Bulk editor** tab works like Google Ads Editor:
 
 1. Pick an ad account and press **Get latest from Meta**. Campaigns, ad sets and ads load with
-   their spend, installs and other numbers for the chosen dates.
+   their spend, installs and other numbers for the chosen dates. **Live only** (the default)
+   skips paused objects, and **Campaign name contains** downloads just the matching campaigns.
+   Both make big accounts much faster.
 2. Edit in the grid: names, status, budgets, bid caps, countries, ages and end dates. Edited
    cells turn yellow. Use the sidebar to narrow to one campaign or ad set.
 3. Select rows (shift-click for a range) to bulk edit: activate, pause, archive, set or change
