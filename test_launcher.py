@@ -178,6 +178,41 @@ class RateLimitTests(unittest.TestCase):
             meta_api.urllib.request.urlopen = original
 
 
+class TokenTests(unittest.TestCase):
+    def test_each_account_uses_a_token_that_reaches_it(self):
+        import json as _json
+        cfg = {"ACCESS_TOKEN": "main", "EXTRA_TOKENS": _json.dumps({"Brand B": "second"}),
+               "AD_ACCOUNT_IDS": "111,222"}
+        reach = {"main": {"act_111"}, "second": {"act_222"}}
+        original = server.make_client
+
+        class Client:
+            def __init__(self, token):
+                self.token = token
+
+            def get(self, path, **params):
+                if path not in reach[self.token]:
+                    raise MetaError("no access", 100)
+                return {"name": path, "currency": "INR"}
+
+        server.make_client = lambda c, **kw: Client(c["ACCESS_TOKEN"])
+        server.TOKEN_FOR.clear()
+        try:
+            rows = {r["id"]: r for r in server.accounts(cfg)}
+            self.assertEqual((rows["111"]["token"], rows["222"]["token"]), ("Main", "Brand B"))
+            self.assertEqual(server.for_account(cfg, "222")["ACCESS_TOKEN"], "second")
+            self.assertEqual(server.for_account(cfg, "111")["ACCESS_TOKEN"], "main")
+        finally:
+            server.make_client = original
+            server.TOKEN_FOR.clear()
+
+    def test_admin_save_rejects_bad_input(self):
+        with self.assertRaises(ValueError):
+            server.admin_save({"add_tokens": [{"name": "Main", "token": "x" * 50}], "accounts": ["1"]})
+        with self.assertRaises(ValueError):
+            server.admin_save({"accounts": ["act_abc"]})
+
+
 class LoginTests(unittest.TestCase):
     def setUp(self):
         server.TEAM_PASSWORD = "a-long-team-password"

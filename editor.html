@@ -79,7 +79,7 @@ kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;paddi
 <body>
 <header><div class="bar">
   <div class="brand"><div class="logo">M</div><b>Manuj's Meta Ads Launcher</b></div>
-  <nav><a href="/">Launch</a><a href="/editor" class="on">Bulk editor</a></nav>
+  <nav><a href="/">Launch</a><a href="/editor" class="on">Bulk editor</a><a href="/admin">Admin</a></nav>
   <select id="account" aria-label="Ad account"><option value="">Choose an ad account</option></select>
   <select id="preset" aria-label="Date range">
     <option value="today">Today</option><option value="yesterday">Yesterday</option><option value="last_7d" selected>Last 7 days</option>
@@ -577,9 +577,11 @@ $("import").onchange = async e => {
 
 // ---- Start ----
 api("/api/status").then(s => {
+  const broken = (s.accounts || []).filter(a => a.error);
+  if (broken.length && s.connected) $("fetched").innerHTML = broken.map(a => `<span class="bad">${esc(a.id)}: ${esc(a.error)}</span>`).join(" ");
   if (!s.connected) $("fetched").innerHTML = `<span class="bad">Not connected: ${esc(s.message || "unknown problem")}</span>`;
   $("account").insertAdjacentHTML("beforeend", (s.accounts || []).map(a => a.error
-    ? `<option value="${esc(a.id)}" disabled>${esc(a.id)} (no access)</option>`
+    ? `<option value="${esc(a.id)}" disabled>${esc(a.id)} (${a.limited ? "Meta is limiting requests, try again later" : "can't connect, see message"})</option>`
     : `<option value="${esc(a.id)}">${esc(a.name)} · ${esc(a.id)}</option>`).join(""));
   const last = (s.accounts || []).find(a => a.id === localStorage.account && !a.error);
   if (last) { $("account").value = last.id; loadAccount(); }

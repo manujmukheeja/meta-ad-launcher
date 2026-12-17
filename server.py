@@ -10,19 +10,22 @@ import re
 import secrets
 import threading
 import time
+import urllib.error
+import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import editor
 import launcher
-from meta_api import MetaClient, MetaError
+from meta_api import RATE_LIMIT_CODES, MetaClient, MetaError
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA = os.environ.get("DATA_DIR") or ROOT
 UPLOADS = os.path.join(DATA, "uploads")
 RUNS = os.path.join(DATA, "runs")
 TEAM_PASSWORD = os.environ.get("TEAM_PASSWORD", "")
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
 HOSTED = bool(TEAM_PASSWORD or os.environ.get("RENDER"))
 SESSION_KEY = secrets.token_bytes(32)  # a restart signs everyone out
 SESSION_SECONDS = 12 * 3600
@@ -44,7 +47,7 @@ def load_config():
                     k, v = line.split("=", 1)
                     cfg[k.strip()] = v.strip().strip("\"'")
     # Hosts keep secrets in environment variables; those win over the file.
-    for key in SETTINGS + ["API_VERSION", "AD_ACCOUNT_IDS"]:
+    for key in SETTINGS + ["API_VERSION", "AD_ACCOUNT_IDS", "EXTRA_TOKENS"]:
         if os.environ.get(key):
             cfg[key] = os.environ[key].strip()
     return cfg
@@ -59,22 +62,58 @@ def account_ids(cfg):
     return [a for a in listed if a] or DEFAULT_ACCOUNTS
 
 
+TOKEN_FOR = {}  # ad account id -> name of the token that reaches it
+
+
+def tokens(cfg):
+    """[(name, token)]: the main token first, then the ones added in the admin page."""
+    out = [("Main", cfg["ACCESS_TOKEN"])] if cfg.get("ACCESS_TOKEN") else []
+    try:
+        extra = json.loads(cfg.get("EXTRA_TOKENS") or "{}")
+    except ValueError:
+        extra = {}
+    return out + [(n, t) for n, t in extra.items() if isinstance(t, str) and t]
+
+
+def try_account(cfg, account_id):
+    """Finds a token that can open this account. Returns (info, token name) or raises the
+    first token's error."""
+    first = None
+    for name, token in tokens(cfg):
+        try:
+            info = account_info(make_client({**cfg, "ACCESS_TOKEN": token}, retries=0, timeout=20),
+                                {"AD_ACCOUNT_ID": account_id})
+            TOKEN_FOR[account_id] = name
+            return info, name
+        except (MetaError, KeyError) as e:
+            first = first or e
+    raise first or MetaError("Add an access token")
+
+
 def for_account(cfg, account_id):
-    """The settings for one chosen account. Only listed accounts can be used."""
+    """The settings for one chosen account, with the token that reaches it.
+    Only listed accounts can be used."""
     if account_id not in account_ids(cfg):
         raise MetaError("Choose an ad account")
-    return {**cfg, "AD_ACCOUNT_ID": account_id}
+    available = dict(tokens(cfg))
+    if TOKEN_FOR.get(account_id) not in available and len(available) > 1:
+        try_account(cfg, account_id)
+    token = available.get(TOKEN_FOR.get(account_id)) or cfg.get("ACCESS_TOKEN") or \
+        next(iter(available.values()), "")
+    return {**cfg, "AD_ACCOUNT_ID": account_id, "ACCESS_TOKEN": token}
 
 
-def accounts(client, cfg):
-    """Each allowed account with its name as Meta reports it."""
+def accounts(cfg):
+    """Each allowed account with its name as Meta reports it, and which token reaches it."""
     rows = []
     for account_id in account_ids(cfg):
         try:
-            info = account_info(client, {"AD_ACCOUNT_ID": account_id})
-            rows.append({"id": account_id, "name": info["name"], "currency": info["currency"]})
+            info, name = try_account(cfg, account_id)
+            rows.append({"id": account_id, "name": info["name"], "currency": info["currency"],
+                         "token": name})
         except (MetaError, KeyError) as e:
-            rows.append({"id": account_id, "error": str(e)})
+            limited = getattr(e, "code", None) in RATE_LIMIT_CODES
+            rows.append({"id": account_id, "error": str(e), "limited": limited})
     return rows
 
 
@@ -96,22 +135,22 @@ def save_config(values):
         f.writelines(f"{k}={v}\n" for k, v in cfg.items())
 
 
-def sign(expires):
-    return hmac.new(SESSION_KEY, str(expires).encode(), "sha256").hexdigest()
+def sign(expires, kind="session"):
+    return hmac.new(SESSION_KEY, f"{kind}:{expires}".encode(), "sha256").hexdigest()
 
 
-def new_session():
-    expires = int(time.time()) + SESSION_SECONDS
-    return f"{expires}.{sign(expires)}"
+def new_session(kind="session", seconds=SESSION_SECONDS):
+    expires = int(time.time()) + seconds
+    return f"{expires}.{sign(expires, kind)}"
 
 
-def valid_session(cookie_header):
-    match = re.search(r"(?:^|;\s*)session=(\d+)\.([0-9a-f]{64})", cookie_header or "")
+def valid_session(cookie_header, kind="session"):
+    match = re.search(rf"(?:^|;\s*){kind}=(\d+)\.([0-9a-f]{{64}})", cookie_header or "")
     return bool(match) and int(match[1]) > time.time() \
-        and hmac.compare_digest(match[2], sign(int(match[1])))
+        and hmac.compare_digest(match[2], sign(int(match[1]), kind))
 
 
-def check_password(address, attempt):
+def check_password(address, attempt, expected=None):
     """Returns (ok, message). Ten wrong tries lock that address out for 15 minutes."""
     now = time.time()
     with LOCK:
@@ -119,7 +158,7 @@ def check_password(address, attempt):
         FAILED_LOGINS[address] = recent
         if len(recent) >= 10:
             return False, "Too many wrong tries. Wait 15 minutes."
-        if hmac.compare_digest(attempt.encode(), TEAM_PASSWORD.encode()):
+        if hmac.compare_digest(attempt.encode(), (expected or TEAM_PASSWORD).encode()):
             return True, ""
         recent.append(now)
     return False, "Wrong password."
@@ -146,6 +185,93 @@ font:inherit}</style>
 <button>Sign in</button></form><p>MESSAGE</p>"""
 
 
+# ---- Admin: tokens and ad accounts ----
+
+def mask(token):
+    return f"…{token[-6:]}" if len(token) > 10 else "…"
+
+
+def admin_state():
+    cfg = load_config()
+    reach = {}
+    for account_id, name in TOKEN_FOR.items():
+        reach.setdefault(name, []).append(account_id)
+    return {"tokens": [{"name": n, "ends": mask(t), "main": n == "Main", "reaches": reach.get(n, [])}
+                       for n, t in tokens(cfg)],
+            "accounts": account_ids(cfg), "storage": storage_kind()}
+
+
+def storage_kind():
+    if not HOSTED:
+        return "file"
+    if os.environ.get("RENDER_API_KEY") and os.environ.get("RENDER_SERVICE_ID"):
+        return "render"
+    return "none"
+
+
+def test_token(token):
+    """What a token can reach, so the admin sees it works before saving it."""
+    client = MetaClient(token.strip(), load_config().get("APP_SECRET", ""),
+                        load_config().get("API_VERSION") or "v27.0", retries=0, timeout=20)
+    me = client.get("me", fields="name")
+    rows = client.get_all("me/adaccounts", fields="account_id,name")
+    return {"user": me.get("name"), "accounts": [{"id": r["account_id"], "name": r.get("name")}
+                                                  for r in rows]}
+
+
+def admin_save(body):
+    cfg = load_config()
+    extra = dict((n, t) for n, t in tokens(cfg) if n != "Main")
+    for name in body.get("remove_tokens") or []:
+        extra.pop(name, None)
+    for item in body.get("add_tokens") or []:
+        name, token = str(item.get("name", "")).strip(), str(item.get("token", "")).strip()
+        if not re.fullmatch(r"[\w .-]{1,40}", name) or name == "Main":
+            raise ValueError("Give the token a short name (letters, numbers, spaces), not 'Main'")
+        if not re.fullmatch(r"[A-Za-z0-9]{40,600}", token):
+            raise ValueError("That doesn't look like a Meta access token")
+        test_token(token)  # refuses tokens Meta doesn't accept
+        extra[name] = token
+    ids = [str(a).strip().replace("act_", "") for a in body.get("accounts") or []]
+    if not ids or not all(a.isdigit() for a in ids):
+        raise ValueError("Ad account IDs must be numbers, and keep at least one")
+    values = {"EXTRA_TOKENS": json.dumps(extra), "AD_ACCOUNT_IDS": ",".join(dict.fromkeys(ids))}
+    persist(values)
+    TOKEN_FOR.clear()
+
+
+def persist(values):
+    """Saves settings where they survive a restart: Render's environment, or .env locally."""
+    kind = storage_kind()
+    if kind == "none":
+        raise ValueError("To save from this page on Render, add RENDER_API_KEY in Render's "
+                         "Environment settings (see DEPLOY.md)")
+    if kind == "render":
+        service = os.environ["RENDER_SERVICE_ID"]
+        for key, value in values.items():
+            req = urllib.request.Request(
+                f"https://api.render.com/v1/services/{service}/env-vars/{key}",
+                data=json.dumps({"value": value}).encode(), method="PUT",
+                headers={"Authorization": f"Bearer {os.environ['RENDER_API_KEY']}",
+                         "Content-Type": "application/json", "Accept": "application/json"})
+            try:
+                urllib.request.urlopen(req, timeout=30).close()
+            except urllib.error.HTTPError as e:
+                raise ValueError(f"Render refused to save {key} (HTTP {e.code})") from None
+            os.environ[key] = value  # takes effect now, and Render keeps it for restarts
+        return
+    cfg = load_config()
+    cfg.update(values)
+    path = os.path.join(ROOT, ".env")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.writelines(f"{k}={v}\n" for k, v in cfg.items())
+
+
+ADMIN_LOGIN = LOGIN_PAGE.replace('action="/login"', 'action="/admin/login"').replace(
+    "Team password", "Admin password").replace("<h2>", "<h2>Admin · ")
+
+
 def make_client(cfg, **options):
     if not cfg.get("ACCESS_TOKEN"):
         raise MetaError("Add ACCESS_TOKEN to the settings")
@@ -159,10 +285,8 @@ def account_info(client, cfg):
 
 
 def listing(url):
-    cfg = load_config()
+    cfg = for_account(load_config(), parse_qs(url.query).get("account", [""])[0])
     client = make_client(cfg)
-    if url.path != "/api/adsets":
-        cfg = for_account(cfg, parse_qs(url.query).get("account", [""])[0])
     account = "act_" + cfg.get("AD_ACCOUNT_ID", "")
     live = ["ACTIVE", "PAUSED", "CAMPAIGN_PAUSED", "IN_PROCESS", "WITH_ISSUES"]
     if url.path == "/api/apps":
@@ -334,6 +458,30 @@ class Handler(BaseHTTPRequestHandler):
     def signed_in(self):
         return not TEAM_PASSWORD or valid_session(self.headers.get("Cookie"))
 
+    def is_admin(self):
+        """On your own Mac anyone at the keyboard is the admin; hosted, it takes ADMIN_PASSWORD."""
+        if not HOSTED:
+            return True
+        return bool(ADMIN_PASSWORD) and valid_session(self.headers.get("Cookie"), "admin")
+
+    def admin_login(self):
+        length = int(self.headers.get("Content-Length", 0))
+        if not ADMIN_PASSWORD or not 0 < length <= 4096:
+            self.close_connection = True
+            return self.send(400, b"Admin sign-in is off: set ADMIN_PASSWORD in Render.",
+                             "text/plain; charset=utf-8")
+        form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
+        forwarded = self.headers.get("X-Forwarded-For", "").split(",")[-1].strip()
+        ok, message = check_password("admin:" + (forwarded or self.client_address[0]),
+                                     form.get("password", [""])[0], ADMIN_PASSWORD)
+        if not ok:
+            time.sleep(1)
+            return self.send(401, ADMIN_LOGIN.replace("MESSAGE", message).encode(),
+                             "text/html; charset=utf-8")
+        secure = "; Secure" if os.environ.get("RENDER") else ""
+        self.redirect("/admin", f"admin={new_session('admin', 3600)}; Path=/; Max-Age=3600; "
+                                f"HttpOnly; SameSite=Strict{secure}")
+
     def login(self):
         length = int(self.headers.get("Content-Length", 0))
         if not 0 < length <= 4096:
@@ -378,21 +526,35 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/login":
             return self.login_page()
         if not self.signed_in():
-            if url.path in ("/", "/editor"):
+            if url.path in ("/", "/editor", "/admin"):
                 return self.redirect("/login")
             return self.send(401, {"error": "Sign in again"})
         try:
-            if url.path in ("/", "/editor"):
-                page = "editor.html" if url.path == "/editor" else "index.html"
+            if url.path == "/admin" or url.path.startswith("/api/admin/"):
+                if not self.is_admin():
+                    if url.path != "/admin":
+                        return self.send(403, {"error": "Admin sign-in needed"})
+                    if HOSTED and not ADMIN_PASSWORD:
+                        return self.send(200, b"<p style='font:15px system-ui;margin:20vh auto;"
+                                         b"max-width:420px'>The admin page is off. Add an "
+                                         b"ADMIN_PASSWORD in Render's Environment settings, then "
+                                         b"reload.</p>", "text/html; charset=utf-8")
+                    return self.send(200, ADMIN_LOGIN.replace("MESSAGE", "").encode(),
+                                     "text/html; charset=utf-8")
+                if url.path == "/api/admin/state":
+                    return self.send(200, admin_state())
+            if url.path in ("/", "/editor", "/admin"):
+                page = {"/editor": "editor.html", "/admin": "admin.html"}.get(url.path, "index.html")
                 with open(os.path.join(ROOT, page), "rb") as f:
                     return self.send(200, f.read(), "text/html; charset=utf-8")
             if url.path == "/api/status":
                 cfg = load_config()
-                missing = [k for k in ("ACCESS_TOKEN", "PAGE_ID") if not cfg.get(k)]
+                missing = [k for k in ("PAGE_ID",) if not cfg.get(k)] + \
+                    ([] if tokens(cfg) else ["ACCESS_TOKEN"])
                 if missing:
                     return self.send(200, {"connected": False, "hosted": HOSTED,
                                            "message": "Missing settings: " + ", ".join(missing)})
-                rows = accounts(make_client(cfg, retries=0, timeout=20), cfg)
+                rows = accounts(cfg)
                 working = [r for r in rows if not r.get("error")]
                 return self.send(200, {
                     "connected": bool(working), "hosted": HOSTED, "accounts": rows,
@@ -438,6 +600,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if TEAM_PASSWORD and self.path == "/login":
             return self.login()
+        if self.path == "/admin/login" and self.signed_in():
+            return self.admin_login()
         if not self.allowed(True) or not self.signed_in():
             self.close_connection = True
             code, message = (403, "forbidden") if self.signed_in() else (401, "Sign in again")
@@ -448,6 +612,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
                 return self.send(400, {"error": "Request is too large"})
             body = json.loads(self.rfile.read(length) or b"{}")
+            if self.path.startswith("/api/admin/"):
+                if not self.is_admin():
+                    return self.send(403, {"error": "Admin sign-in needed"})
+                if self.path == "/api/admin/test":
+                    return self.send(200, test_token(str(body.get("token", ""))))
+                if self.path == "/api/admin/save":
+                    admin_save(body)
+                    return self.send(200, admin_state())
             if self.path == "/api/settings":
                 if HOSTED:
                     return self.send(403, {"error": "Settings are managed on the hosting service"})
@@ -462,8 +634,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/editor/apply":
                 return self.send(200, start_edits(body))
             if self.path == "/api/activate":
-                cfg = load_config()
                 state = load_run(body["run_id"])
+                cfg = for_account(load_config(), state["account_id"]) \
+                    if state.get("account_id") else load_config()
                 claim(state["run_id"])
                 try:
                     launcher.activate(make_client(cfg), state, save_run)

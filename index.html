@@ -85,7 +85,7 @@ pre{overflow:auto;max-height:380px;background:var(--soft);padding:12px;border-ra
 <body>
 <header><div class="bar">
   <div class="brand"><div class="logo">M</div><div><b>Manuj's Meta Ads Launcher</b><small>Static, video and partnership ads, every size</small></div></div>
-  <nav style="display:flex;gap:4px"><a href="/" style="padding:6px 12px;border-radius:8px;background:var(--accent-soft);color:var(--accent);font-weight:600;text-decoration:none">Launch</a><a href="/editor" style="padding:6px 12px;border-radius:8px;color:var(--muted);font-weight:600;text-decoration:none">Bulk editor</a></nav>
+  <nav style="display:flex;gap:4px"><a href="/" style="padding:6px 12px;border-radius:8px;background:var(--accent-soft);color:var(--accent);font-weight:600;text-decoration:none">Launch</a><a href="/editor" style="padding:6px 12px;border-radius:8px;color:var(--muted);font-weight:600;text-decoration:none">Bulk editor</a><a href="/admin" style="padding:6px 12px;border-radius:8px;color:var(--muted);font-weight:600;text-decoration:none">Admin</a></nav>
   <span id="conn" class="pill">Connecting…</span>
   <select id="account" aria-label="Ad account"><option value="">Choose an ad account</option></select>
 </div></header>
@@ -576,7 +576,7 @@ $("campaignPick").onchange = async e => {
   const id = e.target.value;
   if (!id) { $("adsetList").innerHTML = ""; return; }
   $("adsetList").innerHTML = '<p class="hint" style="margin-top:12px">Loading ad sets…</p>';
-  const r = await api("/api/adsets?campaign_id=" + id).catch(err => ({error: err.message}));
+  const r = await api(`/api/adsets?campaign_id=${id}&account=${$("account").value}`).catch(err => ({error: err.message}));
   if (e.target.value !== id) return; // another campaign was picked meanwhile
   if (!r.data) { $("adsetList").innerHTML = `<div class="notice bad">${esc(r.error)}</div>`; return; }
   const campaign = campaigns.find(c => c.id === id).name;
@@ -719,7 +719,7 @@ api("/api/status").catch(e => ({connected: false, message: e.message})).then(s =
   if (!s.connected) showMessage("bad", s.message || "Not connected to Meta");
   accountList = s.accounts || [];
   $("account").insertAdjacentHTML("beforeend", accountList.map(a => a.error
-    ? `<option value="${esc(a.id)}" disabled>${esc(a.id)} (no access)</option>`
+    ? `<option value="${esc(a.id)}" disabled>${esc(a.id)} (${a.limited ? "Meta is limiting requests, try again later" : "can't connect, see message"})</option>`
     : `<option value="${esc(a.id)}">${esc(a.name)} · ${esc(a.id)}</option>`).join(""));
   const last = accountList.find(a => a.id === localStorage.account && !a.error);
   if (last) { $("account").value = last.id; pickAccount(); }

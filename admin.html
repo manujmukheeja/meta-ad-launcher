@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Admin - Manuj's Meta Ads Launcher</title>
+<style>
+:root{--bg:#f2f4f7;--card:#fff;--text:#111827;--muted:#6b7280;--line:#e3e6eb;--soft:#f7f8fa;--accent:#0866ff;--accent-soft:#e8f0ff;--bad:#c0262d;--bad-soft:#fdecec;--ok:#16794a;--ok-soft:#e6f5ee;--shadow:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.08)}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#1a1d23;--text:#e8eaed;--muted:#9aa0a8;--line:#2c3038;--soft:#22262d;--accent:#4c8dff;--accent-soft:#1c2a45;--bad:#ff7b81;--bad-soft:#3a1d20;--ok:#4cc38a;--ok-soft:#173326;--shadow:none}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+header{background:var(--card);border-bottom:1px solid var(--line)}
+.bar{max-width:900px;margin:0 auto;padding:12px 20px;display:flex;gap:16px;align-items:center}
+.logo{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#0866ff,#7b3fe4);color:#fff;display:grid;place-items:center;font-weight:700}
+nav{display:flex;gap:4px;margin-left:auto}
+nav a{padding:6px 12px;border-radius:8px;color:var(--muted);text-decoration:none;font-weight:600}
+nav a.on{background:var(--accent-soft);color:var(--accent)}
+main{max-width:900px;margin:0 auto;padding:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-top:16px;box-shadow:var(--shadow)}
+h2{font-size:16px;margin:0 0 4px}.hint{color:var(--muted);font-size:13px;margin:0 0 14px}
+label{display:block;font-size:12px;font-weight:600;color:var(--muted)}
+input,textarea{display:block;width:100%;margin-top:5px;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--text);font:inherit}
+button{padding:9px 16px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--text);font:inherit;font-weight:600;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+.grid{display:grid;grid-template-columns:1fr 2fr auto;gap:10px;align-items:end}
+.list{list-style:none;padding:0;margin:0}
+.list li{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.list li .grow{flex:1}
+.chip{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--soft);color:var(--muted)}
+.chip.ok{background:var(--ok-soft);color:var(--ok)}.chip.bad{background:var(--bad-soft);color:var(--bad)}
+.notice{padding:12px 14px;border-radius:10px;margin-top:12px;font-size:13px;background:var(--accent-soft)}
+.notice.bad{background:var(--bad-soft)}.notice.ok{background:var(--ok-soft)}
+.muted{color:var(--muted)}
+.save{display:flex;gap:10px;justify-content:flex-end;align-items:center;margin-top:16px}
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <div class="logo">M</div><b>Manuj's Meta Ads Launcher · Admin</b>
+  <nav><a href="/">Launch</a><a href="/editor">Bulk editor</a><a href="/admin" class="on">Admin</a></nav>
+</div></header>
+<main>
+<div id="storage"></div>
+
+<section class="card">
+  <h2>Access tokens</h2>
+  <p class="hint">Each ad account automatically uses the first token that can open it. Tokens are never shown again after saving; only their last characters.</p>
+  <ul class="list" id="tokens"></ul>
+  <div class="grid" style="margin-top:14px">
+    <label>Name<input id="tName" placeholder="e.g. Brand B business"></label>
+    <label>Token<input id="tToken" type="password" autocomplete="new-password" placeholder="Paste a system user token"></label>
+    <button id="tTest">Check and add</button>
+  </div>
+  <div id="tResult"></div>
+</section>
+
+<section class="card">
+  <h2>Ad accounts in the dropdown</h2>
+  <p class="hint">The accounts your team can pick in the launcher and editor.</p>
+  <ul class="list" id="accounts"></ul>
+  <div class="grid" style="grid-template-columns:1fr auto;margin-top:14px">
+    <label>Ad account ID<input id="aId" placeholder="Numbers only, without act_"></label>
+    <button id="aAdd">Add account</button>
+  </div>
+</section>
+
+<div class="save"><span id="dirty" class="muted"></span><button id="save" class="primary" disabled>Save changes</button></div>
+<div id="out"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let state = null, names = {}, pending = {add: [], remove: [], accounts: null};
+
+async function api(path, body) {
+  const res = await fetch(path, body ? {method:"POST", headers:{"X-Launcher":"1","Content-Type":"application/json"}, body:JSON.stringify(body)} : {});
+  if (res.status === 401) location.href = "/login";
+  if (res.status === 403) location.reload();
+  const out = await res.json();
+  if (!res.ok || (out.error && out.connected === false)) throw new Error(out.error || res.statusText);
+  return out;
+}
+const note = (kind, html) => `<div class="notice ${kind}">${html}</div>`;
+
+function render() {
+  const accounts = pending.accounts || state.accounts;
+  const removed = new Set(pending.remove);
+  $("tokens").innerHTML = state.tokens.filter(t => !removed.has(t.name)).map(t => `<li>
+      <span class="grow"><b>${esc(t.name)}</b> <span class="muted">${esc(t.ends)}</span><br>
+      <span class="muted">${t.reaches.length ? "Used for " + t.reaches.map(id => esc(names[id] || id)).join(", ") : "Not used by any listed account right now"}</span></span>
+      ${t.main ? '<span class="chip">Set in Render</span>' : `<button data-remove="${esc(t.name)}">Remove</button>`}</li>`).join("")
+    + pending.add.map((t, i) => `<li><span class="grow"><b>${esc(t.name)}</b> <span class="chip ok">New, not saved</span><br><span class="muted">${esc(t.summary)}</span></span><button data-unadd="${i}">Remove</button></li>`).join("")
+    || '<li class="muted">No tokens yet.</li>';
+  $("accounts").innerHTML = accounts.map(id => {
+    const tok = state.tokens.find(t => t.reaches.includes(id));
+    return `<li><span class="grow"><b>${esc(names[id] || id)}</b> <span class="muted">${esc(id)}</span><br>
+      <span class="muted">${tok ? "Opens with token: " + esc(tok.name) : names[id] === undefined ? "No token can open this account yet" : ""}</span></span>
+      <span class="chip ${tok ? "ok" : "bad"}">${tok ? "Connected" : "No access"}</span>
+      <button data-drop="${esc(id)}">Remove</button></li>`;
+  }).join("");
+  const changes = pending.add.length + pending.remove.length + (pending.accounts ? 1 : 0);
+  $("save").disabled = !changes || state.storage === "none";
+  $("dirty").textContent = changes ? "Unsaved changes" : "";
+}
+
+$("tTest").onclick = async () => {
+  const name = $("tName").value.trim(), token = $("tToken").value.trim();
+  if (!name || !token) return $("tResult").innerHTML = note("bad", "Enter a name and a token.");
+  $("tTest").disabled = true; $("tResult").innerHTML = note("", "Checking with Meta…");
+  try {
+    const r = await api("/api/admin/test", {token});
+    const listed = pending.accounts || state.accounts;
+    const useful = r.accounts.filter(a => listed.includes(a.id));
+    pending.add.push({name, token, summary: `Works. Can open ${r.accounts.length} ad account${r.accounts.length === 1 ? "" : "s"}${useful.length ? `, including ${useful.map(a => a.name || a.id).join(", ")}` : ""}.`});
+    $("tResult").innerHTML = note("ok", `Token works (${esc(r.user || "system user")}). It can open: ${r.accounts.map(a => `${esc(a.name || "")} ${esc(a.id)}`).join(", ") || "no ad accounts"}. Press <b>Save changes</b> to keep it.`);
+    $("tName").value = $("tToken").value = "";
+  } catch (e) { $("tResult").innerHTML = note("bad", "Meta didn't accept this token: " + esc(e.message)); }
+  $("tTest").disabled = false; render();
+};
+$("aAdd").onclick = () => {
+  const id = $("aId").value.trim().replace(/^act_/, "");
+  if (!/^\d+$/.test(id)) return alert("Ad account IDs are numbers only");
+  const list = pending.accounts || [...state.accounts];
+  if (!list.includes(id)) list.push(id);
+  pending.accounts = list; $("aId").value = ""; render();
+};
+document.addEventListener("click", e => {
+  const d = e.target.dataset;
+  if (d.remove) { pending.remove.push(d.remove); render(); }
+  if (d.unadd) { pending.add.splice(+d.unadd, 1); render(); }
+  if (d.drop) {
+    const list = (pending.accounts || [...state.accounts]).filter(x => x !== d.drop);
+    if (!list.length) return alert("Keep at least one ad account");
+    pending.accounts = list; render();
+  }
+});
+$("save").onclick = async () => {
+  if (!confirm("Save these changes for everyone using the launcher?")) return;
+  $("save").disabled = true;
+  try {
+    state = await api("/api/admin/save", {add_tokens: pending.add.map(({name, token}) => ({name, token})),
+      remove_tokens: pending.remove, accounts: pending.accounts || state.accounts});
+    pending = {add: [], remove: [], accounts: null};
+    $("out").innerHTML = note("ok", "Saved. Checking which token opens each account…");
+    await load();
+    $("out").innerHTML = note("ok", "Saved. The launcher and editor use these settings now.");
+  } catch (e) { $("out").innerHTML = note("bad", esc(e.message)); render(); }
+};
+
+async function load() {
+  const status = await api("/api/status").catch(() => ({accounts: []}));
+  names = Object.fromEntries((status.accounts || []).filter(a => a.name).map(a => [a.id, a.name]));
+  state = await api("/api/admin/state");
+  $("storage").innerHTML = state.storage === "none"
+    ? note("bad", "Saving is off: add a <b>RENDER_API_KEY</b> in Render's Environment settings so changes survive restarts. See DEPLOY.md.")
+    : state.storage === "file" ? note("", "Running on this computer: changes are saved to the .env file.") : "";
+  render();
+}
+load().catch(e => $("out").innerHTML = note("bad", esc(e.message)));
+</script>
+</body>
+</html>

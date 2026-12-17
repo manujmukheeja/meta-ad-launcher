@@ -22,3 +22,19 @@ so finish a launch in one sitting and check results in Ads Manager.
 - If the password or token may have leaked, revoke the token in Business settings.
 
 Updates: push to the repository, then press **Manual Deploy** in Render.
+
+## Admin page (more tokens and ad accounts)
+
+The **Admin** tab lets you add more access tokens (for example one per business portfolio) and
+change the ad accounts in the dropdown, without touching Render. Each account automatically uses
+the first token that can open it. To turn it on, add two values in Render → your service →
+**Environment**:
+
+- `ADMIN_PASSWORD`: a different password from the team one, at least 12 characters. Only people
+  who know it can see or change tokens.
+- `RENDER_API_KEY`: from Render → **Account settings → API keys → Create API key**. The admin page
+  uses it to save its changes into this service's environment, so they survive restarts.
+  Anyone with this key can change your Render services, so keep it only in Render.
+
+Then save, let Render redeploy, and open `/admin`. Tokens are checked with Meta before saving,
+and are never shown again; the page shows only their last characters.
