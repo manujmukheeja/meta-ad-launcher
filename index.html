@@ -85,6 +85,7 @@ pre{overflow:auto;max-height:380px;background:var(--soft);padding:12px;border-ra
 <body>
 <header><div class="bar">
   <div class="brand"><div class="logo">M</div><div><b>Manuj's Meta Ads Launcher</b><small>Static, video and partnership ads, every size</small></div></div>
+  <nav style="display:flex;gap:4px"><a href="/" style="padding:6px 12px;border-radius:8px;background:var(--accent-soft);color:var(--accent);font-weight:600;text-decoration:none">Launch</a><a href="/editor" style="padding:6px 12px;border-radius:8px;color:var(--muted);font-weight:600;text-decoration:none">Bulk editor</a></nav>
   <span id="conn" class="pill">Connecting…</span>
   <select id="account" aria-label="Ad account"><option value="">Choose an ad account</option></select>
 </div></header>
@@ -238,7 +239,8 @@ const SLOTS = [
 ];
 const SLOT_NAMES = {square:"1:1",feed:"4:5",reel:"9:16 Reels",story:"9:16 Stories",vertical:"9:16 Reels + Stories",landscape:"1.91:1"};
 const CSV_SLOTS = {file_1x1:"square",file_4x5:"feed",file_reel:"reel",file_story:"story",file_landscape:"landscape",file:""};
-const FIELDS = ["name","type","primary_text","headline","description","url","cta","url_tags","app_link","ad_code","ig_media_id","creator_username"];
+const IDENTITY = {"3":"Dynamic identity (Meta picks)","1":"Both accounts","2":"First account only"};
+const FIELDS = ["name","type","primary_text","headline","description","url","cta","url_tags","app_link","ad_code","ig_media_id","creator_username","identity"];
 let ads = [], runId = null, activated = false, targetAd = null, targetSlot = null;
 const library = {};   // lower-case file name -> asset info, for CSV matching
 const previews = {};  // file id -> local preview URL
@@ -379,6 +381,7 @@ function render() {
         ${ad.type === "partnership_code" ? input(ad, "ad_code", "Partnership ad code", "Code the creator sent you") : ""}
         ${ad.type === "partnership_post" ? input(ad, "ig_media_id", "Instagram media ID", "Numbers only") : ""}
         ${ad.type === "partnership_new" ? input(ad, "creator_username", "Creator's Instagram username", "@creator") : ""}
+        ${ad.type.startsWith("partnership") ? `<label>Identity<select data-k="identity">${opts(["3","1","2"], ad.identity || "3", IDENTITY)}</select></label>` : ""}
         ${files ? `<label style="grid-column:1/-1">Primary text<textarea data-k="primary_text" rows="2" placeholder="Uses shared text">${esc(ad.primary_text)}</textarea></label>`
           + input(ad, "headline", "Headline") + input(ad, "description", "Description") : ""}
         ${input(ad, "url", "Website URL", "Uses shared link")}
@@ -487,9 +490,14 @@ $("csv").onchange = async e => {
   ads = ads.filter(a => !usesFiles(a) || a.assets.length || a.group === undefined);
   e.target.value = ""; render();
 };
-$("tpl").href = URL.createObjectURL(new Blob([["name","type",...Object.keys(CSV_SLOTS).filter(Boolean),...FIELDS.slice(2)].join(",") + "\n" +
-  'Diwali static,creative,diwali_1x1.jpg,diwali_4x5.jpg,diwali_reel.jpg,diwali_story.jpg,diwali_1200x628.jpg,"Big offer, today only",Order now,,https://example.com,ORDER_NOW,,,,,\n' +
-  "Creator reel,partnership_code,,,,,,,,,https://example.com,SHOP_NOW,,,PASTE_CODE,,\n"], {type:"text/csv"}));
+{
+  // Example rows, built by column name so they always line up with the header.
+  const cols = ["name","type",...Object.keys(CSV_SLOTS).filter(Boolean),...FIELDS.slice(2)];
+  const row = r => cols.map(c => { const v = String(r[c] ?? ""); return /[",]/.test(v) ? `"${v}"` : v; }).join(",");
+  $("tpl").href = URL.createObjectURL(new Blob([[cols.join(","),
+    row({name:"Diwali static", type:"creative", file_1x1:"diwali_1x1.jpg", file_4x5:"diwali_4x5.jpg", file_reel:"diwali_reel.jpg", file_story:"diwali_story.jpg", file_landscape:"diwali_1200x628.jpg", primary_text:"Big offer, today only", headline:"Order now", url:"https://example.com", cta:"ORDER_NOW"}),
+    row({name:"Creator reel", type:"partnership_code", url:"https://example.com", cta:"SHOP_NOW", ad_code:"PASTE_CODE", identity:"3"})].join("\n") + "\n"], {type:"text/csv"}));
+}
 
 // ---- Account, campaign and ad set pickers ----
 const mode = () => document.querySelector("[name=mode]:checked").value;

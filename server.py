@@ -14,6 +14,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import editor
 import launcher
 from meta_api import MetaClient, MetaError
 
@@ -246,6 +247,27 @@ def start_launch(spec, run_id):
     return {"run_id": state["run_id"]}
 
 
+def start_edits(body):
+    cfg = for_account(load_config(), body.get("account_id"))
+    changes = body.get("changes") or []
+    if not changes or len(changes) > 2000:
+        raise ValueError("Send between 1 and 2000 changes")
+    client = make_client(cfg)
+    currency = account_info(client, cfg)["currency"]
+    state = {"run_id": uuid.uuid4().hex, "kind": "editor", "account_id": cfg["AD_ACCOUNT_ID"]}
+    claim(state["run_id"])
+    save_run(state)
+
+    def work():
+        try:
+            editor.apply(client, cfg["AD_ACCOUNT_ID"], currency, changes, state, save_run)
+        finally:
+            BUSY.discard(state["run_id"])
+
+    threading.Thread(target=work, daemon=True).start()
+    return {"run_id": state["run_id"]}
+
+
 def dry_run(spec):
     cfg = load_config()
     if spec.get("account_id"):
@@ -325,13 +347,19 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/login":
             return self.login_page()
         if not self.signed_in():
-            if url.path == "/":
+            if url.path in ("/", "/editor"):
                 return self.redirect("/login")
             return self.send(401, {"error": "Sign in again"})
         try:
-            if url.path == "/":
-                with open(os.path.join(ROOT, "index.html"), "rb") as f:
+            if url.path in ("/", "/editor"):
+                page = "editor.html" if url.path == "/editor" else "index.html"
+                with open(os.path.join(ROOT, page), "rb") as f:
                     return self.send(200, f.read(), "text/html; charset=utf-8")
+            if url.path == "/api/editor/download":
+                q = parse_qs(url.query)
+                cfg = for_account(load_config(), q.get("account", [""])[0])
+                return self.send(200, editor.download(
+                    make_client(cfg), "act_" + cfg["AD_ACCOUNT_ID"], q.get("preset", ["last_7d"])[0]))
             if url.path == "/api/status":
                 cfg = load_config()
                 missing = [k for k in ("ACCESS_TOKEN", "PAGE_ID") if not cfg.get(k)]
@@ -400,6 +428,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, dry_run(body["spec"]))
             if self.path == "/api/launch":
                 return self.send(200, start_launch(body["spec"], body.get("run_id")))
+            if self.path == "/api/editor/apply":
+                return self.send(200, start_edits(body))
             if self.path == "/api/activate":
                 cfg = load_config()
                 state = load_run(body["run_id"])

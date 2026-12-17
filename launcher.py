@@ -24,6 +24,10 @@ APP_OBJECTIVES = {"OUTCOME_APP_PROMOTION", "APP_INSTALLS"}  # second one: older 
 # "image" and "video" are older names for "creative", still accepted from CSV files.
 AD_TYPES = {"creative", "image", "video", "partnership_code", "partnership_post",
             "partnership_new"}
+# How a partnership ad shows the two accounts (Meta's branded_content ad_format):
+# 3 = dynamic identity (Meta picks per person), 1 = both accounts, 2 = first account only.
+IDENTITIES = {"3", "1", "2"}
+DEFAULT_IDENTITY = "3"
 FILE_TYPES = {"creative", "image", "video", "partnership_new"}
 VIDEO_EXT = {".mp4", ".mov", ".m4v"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png"}
@@ -160,6 +164,9 @@ def _validate_ads(ads, cfg, needs_url):
             errors.append(f"{label}: Instagram media ID must be a number")
         if kind == "partnership_new" and not ad.get("creator_username", "").strip():
             errors.append(f"{label}: enter the creator's Instagram username")
+        if kind.startswith("partnership") and \
+                str(ad.get("identity") or DEFAULT_IDENTITY) not in IDENTITIES:
+            errors.append(f"{label}: choose how the partnership identity is shown")
         if kind.startswith("partnership") and not cfg.get("IG_USER_ID"):
             errors.append(f"{label}: partnership ads need IG_USER_ID in the .env file")
     return errors
@@ -271,7 +278,7 @@ def creative_payload(ad, cfg, media, app=None):
         out["facebook_branded_content"] = {"sponsor_page_id": page}
         out["instagram_branded_content"] = {"sponsor_id": ig}
         out["call_to_action"] = cta
-        out["branded_content"] = {"ad_format": 1}
+        out["branded_content"] = {"ad_format": _identity(ad)}
         if kind == "partnership_code":
             out["branded_content"]["instagram_boost_post_access_token"] = ad["ad_code"].strip()
         else:
@@ -284,6 +291,7 @@ def creative_payload(ad, cfg, media, app=None):
     out["object_story_spec"] = story
     if kind == "partnership_new":
         out["instagram_branded_content"] = {"sponsor_id": media["creator_id"]}
+        out["branded_content"] = {"ad_format": _identity(ad)}
     if len(media["assets"]) > 1:
         out["asset_feed_spec"] = _placement_spec(ad, media["assets"], link, cta)
         return out
@@ -338,6 +346,10 @@ def _placement_spec(ad, assets, link, cta):
         if ad.get(field):
             out[key] = [{"text": ad[field]}]
     return out
+
+
+def _identity(ad):
+    return int(ad.get("identity") or DEFAULT_IDENTITY)
 
 
 def _clean(d):

@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bulk editor - Manuj's Meta Ads Launcher</title>
+<style>
+:root{--bg:#f2f4f7;--card:#fff;--text:#111827;--muted:#6b7280;--line:#e3e6eb;--soft:#f7f8fa;--accent:#0866ff;--accent-soft:#e8f0ff;--bad:#c0262d;--bad-soft:#fdecec;--ok:#16794a;--ok-soft:#e6f5ee;--edit:#fff6d6;--edit-line:#e3b341;--shadow:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.08)}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#1a1d23;--text:#e8eaed;--muted:#9aa0a8;--line:#2c3038;--soft:#22262d;--accent:#4c8dff;--accent-soft:#1c2a45;--bad:#ff7b81;--bad-soft:#3a1d20;--ok:#4cc38a;--ok-soft:#173326;--edit:#3a3115;--edit-line:#a5822a;--shadow:none}}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column}
+header{background:var(--card);border-bottom:1px solid var(--line)}
+.bar{padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.brand{display:flex;gap:10px;align-items:center}
+.logo{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,#0866ff,#7b3fe4);color:#fff;display:grid;place-items:center;font-weight:700}
+.brand b{font-size:15px}
+nav{display:flex;gap:4px;margin-right:auto;margin-left:12px}
+nav a{padding:6px 12px;border-radius:8px;color:var(--muted);text-decoration:none;font-weight:600}
+nav a.on{background:var(--accent-soft);color:var(--accent)}
+select,input,textarea{padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text);font:inherit}
+button{padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text);font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.primary:hover:not(:disabled){filter:brightness(1.08);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+.badge{background:var(--edit-line);color:#000;border-radius:99px;padding:0 7px;font-size:11px;margin-left:4px}
+.muted{color:var(--muted)}.bad{color:var(--bad)}.ok{color:var(--ok)}
+.work{flex:1;display:flex;min-height:0}
+aside{width:260px;flex:none;background:var(--card);border-right:1px solid var(--line);overflow:auto;padding:8px}
+aside .item{display:flex;gap:6px;align-items:center;padding:6px 8px;border-radius:7px;cursor:pointer;overflow:hidden}
+aside .item span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+aside .item:hover{background:var(--soft)}aside .item.on{background:var(--accent-soft);color:var(--accent)}
+aside .child{padding-left:26px;font-size:12px}
+aside .tw{width:14px;color:var(--muted);flex:none;text-align:center}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--muted)}
+.dot.ACTIVE{background:var(--ok)}.dot.WITH_ISSUES,.dot.DISAPPROVED{background:var(--bad)}
+.dot.edited{outline:2px solid var(--edit-line)}
+section.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.tabs{display:flex;gap:2px;padding:8px 12px 0;background:var(--card);border-bottom:1px solid var(--line)}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);padding:8px 14px}
+.tabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
+.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:var(--card);border-bottom:1px solid var(--line)}
+.bulk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 12px;background:var(--accent-soft);border-bottom:1px solid var(--line)}
+.bulk .grp{display:flex;gap:4px;align-items:center;padding-right:10px;border-right:1px solid var(--line)}
+.bulk input{width:110px}
+.gridwrap{flex:1;overflow:auto}
+table{border-collapse:separate;border-spacing:0;width:100%;font-size:12.5px}
+th{position:sticky;top:0;background:var(--soft);text-align:left;font-weight:600;color:var(--muted);padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap;cursor:pointer;user-select:none;z-index:1}
+th.num,td.num{text-align:right}
+td{padding:3px 8px;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--card);max-width:340px;overflow:hidden;text-overflow:ellipsis}
+tr.sel td{background:var(--accent-soft)}
+td.edited{background:var(--edit)!important;box-shadow:inset 3px 0 var(--edit-line)}
+td input,td select{padding:4px 6px;border-color:transparent;background:transparent;width:100%;min-width:60px}
+td input:hover,td select:hover,td input:focus,td select:focus{border-color:var(--line);background:var(--card)}
+td input.name{min-width:240px}td input.money{text-align:right;width:100px}td input.age{width:56px}
+td.err{box-shadow:inset 3px 0 var(--bad)}
+.thumb{width:28px;height:28px;border-radius:5px;object-fit:cover;vertical-align:middle;background:var(--line)}
+.empty{padding:60px 20px;text-align:center;color:var(--muted)}
+.empty b{display:block;color:var(--text);font-size:16px;margin-bottom:6px}
+.foot{padding:6px 12px;background:var(--card);border-top:1px solid var(--line);color:var(--muted);display:flex;gap:12px}
+dialog{border:1px solid var(--line);border-radius:14px;padding:0;width:min(820px,94vw);max-height:86vh;background:var(--card);color:var(--text);box-shadow:0 20px 50px rgba(0,0,0,.25)}
+dialog::backdrop{background:rgba(0,0,0,.35)}
+.dhead{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.dhead h2{margin:0;font-size:16px;flex:1}
+.dbody{padding:12px 20px;overflow:auto;max-height:60vh}
+.dfoot{padding:12px 20px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.change{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);align-items:flex-start}
+.change .what{flex:1}
+.chip{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--soft);color:var(--muted);flex:none}
+.chip.ok{background:var(--ok-soft);color:var(--ok)}.chip.bad{background:var(--bad-soft);color:var(--bad)}
+.notice{padding:10px 12px;border-radius:9px;margin:8px 0;background:var(--accent-soft)}
+.notice.bad{background:var(--bad-soft)}.notice.warn{background:var(--edit)}
+.old{text-decoration:line-through;color:var(--muted)}
+kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;font-size:11px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <div class="brand"><div class="logo">M</div><b>Manuj's Meta Ads Launcher</b></div>
+  <nav><a href="/">Launch</a><a href="/editor" class="on">Bulk editor</a></nav>
+  <select id="account" aria-label="Ad account"><option value="">Choose an ad account</option></select>
+  <select id="preset" aria-label="Date range">
+    <option value="today">Today</option><option value="yesterday">Yesterday</option><option value="last_7d" selected>Last 7 days</option>
+    <option value="last_14d">Last 14 days</option><option value="last_30d">Last 30 days</option><option value="this_month">This month</option><option value="last_month">Last month</option></select>
+  <button id="download">Get latest from Meta</button>
+  <span id="fetched" class="muted"></span>
+  <button id="undo" title="Undo (Cmd+Z)">↶</button><button id="redo" title="Redo (Shift+Cmd+Z)">↷</button>
+  <button id="review" class="primary">Review and post<span id="count" class="badge" hidden></span></button>
+</div></header>
+
+<div class="work">
+  <aside id="tree"></aside>
+  <section class="main">
+    <div class="tabs" id="tabs"></div>
+    <div class="tools">
+      <input id="search" placeholder="Search names or IDs" style="width:240px">
+      <select id="statusFilter"><option value="">All</option><option value="ACTIVE">Active</option><option value="PAUSED">Paused</option><option value="ISSUES">With issues</option><option value="EDITED">Edited</option></select>
+      <span id="scope" class="muted"></span>
+      <span style="margin-left:auto"></span>
+      <label class="muted" style="cursor:pointer">Import edits (CSV)<input type="file" id="import" accept=".csv" hidden></label>
+      <button id="export">Export CSV</button>
+    </div>
+    <div class="bulk" id="bulk" hidden>
+      <b id="selCount"></b>
+      <div class="grp"><button data-status="ACTIVE">Activate</button><button data-status="PAUSED">Pause</button><button data-status="ARCHIVED">Archive</button></div>
+      <div class="grp" id="budgetTools"><select id="budgetMode"><option value="set">Set budget to</option><option value="up">Increase budget %</option><option value="down">Decrease budget %</option></select><input id="budgetValue" type="number" step="any" min="0"><button id="budgetApply">Apply</button></div>
+      <div class="grp"><input id="find" placeholder="Find in name"><input id="replace" placeholder="Replace with"><button id="replaceApply">Replace</button></div>
+      <div class="grp"><input id="affix" placeholder="Text"><button data-affix="pre">Add prefix</button><button data-affix="suf">Add suffix</button></div>
+      <div class="grp" style="border:0"><select id="copyTo"></select><button id="copyApply">Duplicate</button><button id="revertSel">Revert</button><button id="clearSel" title="Clear selection">✕</button></div>
+    </div>
+    <div class="gridwrap" id="gridwrap"><div class="empty" id="empty"><b>Choose an ad account and press "Get latest from Meta"</b>Your edits stay on this computer until you review and post them, just like Google Ads Editor.</div><table id="grid" hidden></table></div>
+    <div class="foot"><span id="footInfo"></span><span style="margin-left:auto">Tips: shift-click to select a range · <kbd>Cmd</kbd>+<kbd>Z</kbd> undo · edited cells are yellow</span></div>
+  </section>
+</div>
+
+<dialog id="dlg">
+  <div class="dhead"><h2 id="dTitle">Review changes</h2><button id="dClose">Close</button></div>
+  <div class="dbody" id="dBody"></div>
+  <div class="dfoot"><span id="dInfo" class="muted" style="margin-right:auto"></span><button id="dRevertAll">Revert all</button><button id="dPost" class="primary">Post to Meta</button></div>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const LEVELS = {campaign:{edge:"campaigns", label:"Campaigns", one:"Campaign"}, adset:{edge:"adsets", label:"Ad sets", one:"Ad set"}, ad:{edge:"ads", label:"Ads", one:"Ad"}};
+const NICE = s => String(s || "").replaceAll("_", " ").toLowerCase().replace(/^./, c => c.toUpperCase());
+let data = null, byId = {}, level = "campaign", scope = {}, selected = new Set(), lastClick = null, sortBy = null, limit = 300;
+let edits = {}, copies = [], history = [], future = [], results = {};
+
+async function api(path, body) {
+  const res = await fetch(path, body ? {method:"POST",headers:{"X-Launcher":"1","Content-Type":"application/json"},body:JSON.stringify(body)} : {});
+  if (res.status === 401) location.href = "/login";
+  const out = await res.json();
+  // Read errors come back as {connected: false, error}; a stopped run still has its results.
+  if (!res.ok || (out.error && out.connected === false)) throw new Error(out.error || out.message || res.statusText);
+  return out;
+}
+
+// ---- Values: what Meta has, what you changed ----
+const account = () => $("account").value;
+const money = v => data ? new Intl.NumberFormat(undefined, {style:"currency", currency:data.account.currency, maximumFractionDigits:2}).format(v) : v;
+const key = (lvl, id) => `${lvl}:${id}`;
+const budgetField = row => row.lifetime_budget && !row.daily_budget ? "lifetime_budget" : row.daily_budget ? "daily_budget" : null;
+const isoFix = s => s ? s.replace(/([+-]\d\d)(\d\d)$/, "$1:$2") : s;
+function toLocal(iso) {
+  if (!iso) return "";
+  const d = new Date(isoFix(iso)); if (isNaN(d)) return "";
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function base(lvl, row, field) {
+  const t = row.targeting || {};
+  switch (field) {
+    case "budget": { const f = budgetField(row); return f ? Number(row[f]) / data.factor : null; }
+    case "bid_amount": return row.bid_amount ? Number(row.bid_amount) / data.factor : null;
+    case "countries": return (t.geo_locations?.countries || []).join(", ");
+    case "age_min": return t.age_min ?? null;
+    case "age_max": return t.age_max ?? null;
+    case "end_time": return toLocal(row.end_time);
+    default: return row[field] ?? null;
+  }
+}
+const edited = (lvl, id, field) => edits[key(lvl, id)]?.[field] !== undefined;
+const value = (lvl, row, field) => edited(lvl, row.id, field) ? edits[key(lvl, row.id)][field] : base(lvl, row, field);
+const same = (a, b) => String(a ?? "").trim() === String(b ?? "").trim() || (a !== "" && b !== null && b !== "" && Number(a) === Number(b) && !isNaN(Number(a)));
+
+function setEdit(lvl, id, field, v, record = true) {
+  const row = byId[lvl][id]; if (!row) return;
+  if (record) snapshot();
+  const k = key(lvl, id);
+  if (same(v, base(lvl, row, field))) { if (edits[k]) { delete edits[k][field]; if (!Object.keys(edits[k]).length) delete edits[k]; } }
+  else (edits[k] ||= {})[field] = v;
+  delete results[k];
+}
+function snapshot() { history.push(JSON.stringify({edits, copies})); if (history.length > 200) history.shift(); future = []; }
+function restore(json) { ({edits, copies} = JSON.parse(json)); save(); render(); }
+$("undo").onclick = () => { if (!history.length) return; future.push(JSON.stringify({edits, copies})); restore(history.pop()); };
+$("redo").onclick = () => { if (!future.length) return; history.push(JSON.stringify({edits, copies})); restore(future.pop()); };
+document.addEventListener("keydown", e => {
+  if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || ["INPUT","TEXTAREA"].includes(document.activeElement.tagName)) return;
+  e.preventDefault(); (e.shiftKey ? $("redo") : $("undo")).onclick();
+});
+
+function save() {
+  if (!account()) return;
+  localStorage["editor-edits:" + account()] = JSON.stringify({edits, copies});
+  updateCount();
+}
+function updateCount() {
+  const n = Object.keys(edits).length + copies.length;
+  $("count").hidden = !n; $("count").textContent = n;
+  $("undo").disabled = !history.length; $("redo").disabled = !future.length;
+}
+
+// ---- Columns ----
+const metric = (label, get, fmt = v => v.toLocaleString()) => ({label, num:true, metric:true, get: r => { const m = data.insights[r.id]; const v = m ? get(m) : null; return v; }, fmt});
+const div = (a, b) => b ? a / b : null;
+const METRICS = [
+  metric("Spend", m => m.spend, money),
+  metric("Impr.", m => m.impressions),
+  metric("Clicks", m => m.clicks),
+  metric("CTR", m => div(m.clicks * 100, m.impressions), v => v.toFixed(2) + "%"),
+  metric("CPC", m => div(m.spend, m.clicks), money),
+  metric("Installs", m => m.installs),
+  metric("Cost/install", m => div(m.spend, m.installs), money),
+  metric("Purchases", m => m.purchases),
+  metric("Leads", m => m.leads),
+];
+const nameOf = (lvl, id) => byId[lvl]?.[id] ? value(lvl, byId[lvl][id], "name") : id;
+const COLS = {
+  campaign: [
+    {field:"name", label:"Campaign", edit:"name"},
+    {field:"status", label:"Status", edit:"status"},
+    {label:"Delivery", get: r => NICE(r.effective_status)},
+    {label:"Objective", get: r => NICE((r.objective || "").replace("OUTCOME_", ""))},
+    {field:"budget", label:"Budget", edit:"money", num:true},
+    {label:"Bid strategy", get: r => NICE(r.bid_strategy)},
+    ...METRICS],
+  adset: [
+    {field:"name", label:"Ad set", edit:"name"},
+    {field:"status", label:"Status", edit:"status"},
+    {label:"Delivery", get: r => NICE(r.effective_status)},
+    {label:"Campaign", get: r => nameOf("campaign", r.campaign_id)},
+    {field:"budget", label:"Budget", edit:"money", num:true},
+    {field:"bid_amount", label:"Bid cap", edit:"money", num:true},
+    {label:"Optimization", get: r => NICE(r.optimization_goal)},
+    {field:"countries", label:"Countries", edit:"text"},
+    {field:"age_min", label:"Age min", edit:"age"},
+    {field:"age_max", label:"Age max", edit:"age"},
+    {field:"end_time", label:"End", edit:"date"},
+    ...METRICS],
+  ad: [
+    {label:"", get: r => r.creative?.thumbnail_url || "", fmt: v => v ? `<img class="thumb" src="${esc(v)}" alt="" loading="lazy">` : "", raw:true},
+    {field:"name", label:"Ad", edit:"name"},
+    {field:"status", label:"Status", edit:"status"},
+    {label:"Delivery", get: r => NICE(r.effective_status) + (r.issues_info?.length ? " ⚠" : "")},
+    {label:"Ad set", get: r => nameOf("adset", r.adset_id)},
+    {label:"Campaign", get: r => nameOf("campaign", r.campaign_id)},
+    {label:"Creative ID", get: r => r.creative?.id || ""},
+    ...METRICS],
+};
+const colValue = (c, r) => c.field ? value(level, r, c.field) : c.get(r);
+
+// ---- Rows in view ----
+function rows(lvl = level) {
+  if (!data) return [];
+  const q = $("search").value.trim().toLowerCase(), f = $("statusFilter").value;
+  let list = data[LEVELS[lvl].edge].filter(r => {
+    if (scope.campaign && lvl !== "campaign" && r.campaign_id !== scope.campaign) return false;
+    if (scope.campaign && lvl === "campaign" && r.id !== scope.campaign) return false;
+    if (scope.adset && lvl === "ad" && r.adset_id !== scope.adset) return false;
+    if (scope.adset && lvl === "adset" && r.id !== scope.adset) return false;
+    if (q && !String(value(lvl, r, "name")).toLowerCase().includes(q) && !r.id.includes(q)) return false;
+    if (f === "EDITED" && !edits[key(lvl, r.id)]) return false;
+    if (f === "ISSUES" && !/ISSUES|DISAPPROVED/.test(r.effective_status) && !r.issues_info?.length) return false;
+    if ((f === "ACTIVE" || f === "PAUSED") && value(lvl, r, "status") !== f) return false;
+    return true;
+  });
+  if (sortBy && sortBy.level === lvl) {
+    const c = COLS[lvl][sortBy.col];
+    list = [...list].sort((a, b) => {
+      const x = colValue(c, a), y = colValue(c, b);
+      const n = typeof x === "number" || typeof y === "number" ? (x ?? -Infinity) - (y ?? -Infinity) : String(x ?? "").localeCompare(String(y ?? ""));
+      return n * sortBy.dir;
+    });
+  }
+  return list;
+}
+
+// ---- Rendering ----
+function cell(c, r, ci) {
+  const k = key(level, r.id), isEdited = c.field && edited(level, r.id, c.field);
+  const cls = [c.num ? "num" : "", isEdited ? "edited" : "", results[k]?.error && isEdited ? "err" : ""].join(" ");
+  const v = colValue(c, r), attrs = `data-id="${r.id}" data-field="${c.field}"`;
+  let html;
+  if (c.edit === "name") html = `<input class="name" ${attrs} value="${esc(v)}" title="${esc(v)}">`;
+  else if (c.edit === "status") html = `<select ${attrs}>${["ACTIVE","PAUSED","ARCHIVED"].map(s => `<option value="${s}"${s === v ? " selected" : ""}>${NICE(s)}</option>`).join("")}</select>`;
+  else if (c.edit === "money") html = v === null && !isEdited ? `<span class="muted">${c.field === "budget" && level === "adset" ? "Campaign" : "—"}</span>`
+    : `<input class="money" type="number" step="any" min="0" ${attrs} value="${v ?? ""}" title="${c.field === "budget" ? NICE(budgetField(r) || "") : ""}">`;
+  else if (c.edit === "age") html = `<input class="age" type="number" min="13" max="65" ${attrs} value="${v ?? ""}">`;
+  else if (c.edit === "date") html = `<input type="datetime-local" ${attrs} value="${esc(v)}">`;
+  else if (c.edit === "text") html = `<input ${attrs} value="${esc(v)}" placeholder="IN, AE">`;
+  else html = v === null || v === undefined || v === "" ? `<span class="muted">${c.metric ? "0" : ""}</span>` : c.raw || c.fmt ? (c.fmt || String)(v) : esc(v);
+  return `<td class="${cls}" ${results[k]?.error && isEdited ? `title="${esc(results[k].error)}"` : ""}>${c.raw ? html : html}</td>`;
+}
+function render() {
+  updateCount();
+  if (!data) return;
+  $("empty").hidden = true; $("grid").hidden = false;
+  $("tabs").innerHTML = Object.entries(LEVELS).map(([l, L]) => {
+    const n = rows(l).length, e = data[L.edge].filter(r => edits[key(l, r.id)]).length;
+    return `<button data-level="${l}" class="${l === level ? "on" : ""}">${L.label} (${n})${e ? `<span class="badge">${e}</span>` : ""}</button>`;
+  }).join("");
+  const list = rows(), cols = COLS[level], shown = list.slice(0, limit);
+  for (const id of [...selected]) if (!list.some(r => r.id === id)) selected.delete(id);
+  $("grid").innerHTML = `<thead><tr><th style="width:28px"><input type="checkbox" id="selAll"${shown.length && shown.every(r => selected.has(r.id)) ? " checked" : ""}></th>${cols.map((c, i) =>
+    `<th class="${c.num ? "num" : ""}" data-sort="${i}">${esc(c.label)}${sortBy?.level === level && sortBy.col === i ? (sortBy.dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>
+    <tbody>${shown.map(r => `<tr data-id="${r.id}" class="${selected.has(r.id) ? "sel" : ""}"><td><input type="checkbox" data-pick="${r.id}"${selected.has(r.id) ? " checked" : ""}></td>${cols.map((c, i) => cell(c, r, i)).join("")}</tr>`).join("")}</tbody>
+    ${list.length > limit ? `<tfoot><tr><td colspan="${cols.length + 1}" style="text-align:center;padding:12px"><button id="more">Show ${Math.min(300, list.length - limit)} more of ${list.length - limit}</button></td></tr></tfoot>` : ""}`;
+  renderTree(); renderBulk();
+  const totals = list.reduce((t, r) => { const m = data.insights[r.id]; if (m) { t.spend += m.spend; t.inst += m.installs; } return t; }, {spend:0, inst:0});
+  $("footInfo").textContent = `${list.length} ${LEVELS[level].label.toLowerCase()} · spend ${money(totals.spend)}${totals.inst ? ` · ${totals.inst.toLocaleString()} installs` : ""}${data.insights_error ? " · numbers unavailable: " + data.insights_error : ""}`;
+  $("scope").textContent = scope.adset ? `In ad set: ${nameOf("adset", scope.adset)}` : scope.campaign ? `In campaign: ${nameOf("campaign", scope.campaign)}` : "";
+}
+function renderTree() {
+  const open = scope.campaign;
+  const dot = (lvl, r) => `<span class="dot ${value(lvl, r, "status") === "ACTIVE" ? r.effective_status : ""} ${edits[key(lvl, r.id)] ? "edited" : ""}"></span>`;
+  $("tree").innerHTML = `<div class="item ${!scope.campaign ? "on" : ""}" data-scope=""><span class="tw">▤</span><span><b>${esc(data.account.name)}</b></span></div>` +
+    data.campaigns.map(c => `<div class="item ${scope.campaign === c.id && !scope.adset ? "on" : ""}" data-scope="${c.id}"><span class="tw">${open === c.id ? "▾" : "▸"}</span>${dot("campaign", c)}<span title="${esc(value("campaign", c, "name"))}">${esc(value("campaign", c, "name"))}</span></div>` +
+      (open === c.id ? data.adsets.filter(a => a.campaign_id === c.id).map(a => `<div class="item child ${scope.adset === a.id ? "on" : ""}" data-scope="${c.id}" data-adset="${a.id}">${dot("adset", a)}<span title="${esc(value("adset", a, "name"))}">${esc(value("adset", a, "name"))}</span></div>`).join("") : "")).join("");
+}
+function renderBulk() {
+  $("bulk").hidden = !selected.size;
+  $("selCount").textContent = `${selected.size} selected`;
+  $("budgetTools").hidden = level === "ad";
+  const dest = level === "ad" ? data.adsets.map(a => [a.id, `Into ad set: ${value("adset", a, "name")}`]) : level === "adset" ? data.campaigns.map(c => [c.id, `Into campaign: ${value("campaign", c, "name")}`]) : [];
+  const keep = $("copyTo").value;
+  $("copyTo").innerHTML = `<option value="">${level === "campaign" ? "Duplicate as new campaign" : `Same ${level === "ad" ? "ad set" : "campaign"}`}</option>` + dest.map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join("");
+  $("copyTo").value = keep;
+}
+
+// ---- Grid events ----
+$("tabs").onclick = e => { const l = e.target.closest("[data-level]")?.dataset.level; if (l) { level = l; selected.clear(); limit = 300; render(); } };
+$("tree").onclick = e => {
+  const it = e.target.closest("[data-scope]"); if (!it) return;
+  const c = it.dataset.scope, a = it.dataset.adset;
+  scope = c ? {campaign: c, adset: a} : {};
+  if (a) level = "ad"; else if (c && level === "campaign") level = "adset";
+  selected.clear(); render();
+};
+$("grid").addEventListener("change", e => {
+  const t = e.target;
+  if (t.id === "selAll") { rows().slice(0, limit).forEach(r => t.checked ? selected.add(r.id) : selected.delete(r.id)); return render(); }
+  if (t.dataset.pick) return;
+  if (!t.dataset.field) return;
+  setEdit(level, t.dataset.id, t.dataset.field, t.value); save(); render();
+});
+$("grid").addEventListener("click", e => {
+  const t = e.target;
+  if (t.id === "more") { limit += 300; return render(); }
+  if (t.dataset.pick) {
+    const list = rows().slice(0, limit).map(r => r.id);
+    if (e.shiftKey && lastClick) {
+      const [a, b] = [list.indexOf(lastClick), list.indexOf(t.dataset.pick)].sort((x, y) => x - y);
+      list.slice(a, b + 1).forEach(id => selected.add(id));
+    } else t.checked ? selected.add(t.dataset.pick) : selected.delete(t.dataset.pick);
+    lastClick = t.dataset.pick; return render();
+  }
+  const th = t.closest("th[data-sort]");
+  if (th) { const i = +th.dataset.sort; sortBy = sortBy?.level === level && sortBy.col === i ? {level, col:i, dir:-sortBy.dir} : {level, col:i, dir: COLS[level][i].num ? -1 : 1}; render(); }
+});
+$("search").oninput = () => { limit = 300; render(); };
+$("statusFilter").onchange = render;
+
+// ---- Bulk actions ----
+function bulk(fn) { snapshot(); for (const id of selected) fn(byId[level][id], id); save(); render(); }
+document.querySelectorAll("[data-status]").forEach(b => b.onclick = () => bulk((r, id) => setEdit(level, id, "status", b.dataset.status, false)));
+$("budgetApply").onclick = () => {
+  const n = Number($("budgetValue").value), m = $("budgetMode").value;
+  if (!(n > 0)) return alert("Enter a number above 0");
+  bulk((r, id) => {
+    const now = value(level, r, "budget"); if (now === null) return;
+    const v = m === "set" ? n : now * (m === "up" ? 1 + n / 100 : 1 - n / 100);
+    setEdit(level, id, "budget", Math.round(v * 100) / 100, false);
+  });
+};
+$("replaceApply").onclick = () => {
+  const f = $("find").value; if (!f) return alert("Type the text to find");
+  bulk((r, id) => setEdit(level, id, "name", String(value(level, r, "name")).split(f).join($("replace").value), false));
+};
+document.querySelectorAll("[data-affix]").forEach(b => b.onclick = () => {
+  const t = $("affix").value; if (!t) return alert("Type the text to add");
+  bulk((r, id) => { const n = value(level, r, "name"); setEdit(level, id, "name", b.dataset.affix === "pre" ? t + n : n + t, false); });
+});
+$("copyApply").onclick = () => {
+  const to = $("copyTo").value || null;
+  bulk((r, id) => copies.push({key: "copy:" + crypto.randomUUID(), op:"copy", level, id, to}));
+};
+$("revertSel").onclick = () => bulk((r, id) => { delete edits[key(level, id)]; copies = copies.filter(c => !(c.level === level && c.id === id)); });
+$("clearSel").onclick = () => { selected.clear(); render(); };
+
+// ---- Turning edits into changes for Meta ----
+function changeList() {
+  const out = [];
+  for (const [k, f] of Object.entries(edits)) {
+    const [lvl, id] = k.split(":"), row = byId[lvl]?.[id]; if (!row) continue;
+    const fields = {}, shown = [];
+    for (const [field, v] of Object.entries(f)) {
+      shown.push([field, base(lvl, row, field), v]);
+      if (field === "budget") fields[budgetField(row) || "daily_budget"] = v;
+      else if (field === "end_time") fields.end_time = v ? new Date(v).toISOString() : v;
+      else if (["countries","age_min","age_max"].includes(field)) {
+        const t = fields.targeting ||= structuredClone(row.targeting || {});
+        if (field === "countries") t.geo_locations = {...(t.geo_locations || {}), countries: String(v).split(",").map(s => s.trim().toUpperCase()).filter(Boolean)};
+        else t[field] = Number(v);
+      } else fields[field] = v;
+    }
+    out.push({key:k, op:"update", level:lvl, id, fields, shown, row});
+  }
+  for (const c of copies) out.push({...c, row: byId[c.level][c.id]});
+  return out;
+}
+function problems(c) {
+  if (c.op === "copy") return [];
+  const p = [], f = c.fields;
+  if ("name" in f && !String(f.name).trim()) p.push("Name is empty");
+  for (const m of ["daily_budget","lifetime_budget","bid_amount"]) if (m in f && !(Number(f[m]) > 0)) p.push(`${NICE(m)} must be above 0`);
+  if (f.targeting) {
+    const t = f.targeting;
+    if (!(13 <= t.age_min && t.age_min <= (t.age_max ?? 65) && (t.age_max ?? 65) <= 65)) p.push("Ages must be within 13 to 65");
+    if (t.geo_locations?.countries && t.geo_locations.countries.some(x => !/^[A-Z]{2}$/.test(x))) p.push("Countries must be 2-letter codes like IN");
+  }
+  if (f.end_time && new Date(f.end_time) < new Date()) p.push("End time is in the past");
+  return p;
+}
+function warnings(list) {
+  const w = [];
+  const act = list.filter(c => c.fields?.status === "ACTIVE").length;
+  if (act) w.push(`${act} item${act > 1 ? "s" : ""} will be switched on and can start spending.`);
+  let up = 0;
+  for (const c of list) if (c.fields?.daily_budget && c.row) { const was = base(c.level, c.row, "budget") || 0; if (c.fields.daily_budget > was) up += c.fields.daily_budget - was; }
+  if (up) w.push(`Daily budgets go up by ${money(up)} in total.`);
+  const big = list.filter(c => c.fields?.daily_budget && c.row && base(c.level, c.row, "budget") && c.fields.daily_budget > 2 * base(c.level, c.row, "budget")).length;
+  if (big) w.push(`${big} budget${big > 1 ? "s" : ""} more than doubled. Check for a typo.`);
+  const parentOff = list.filter(c => c.fields?.status === "ACTIVE" && c.level !== "campaign" && value("campaign", byId.campaign[c.row.campaign_id] || {}, "status") === "PAUSED").length;
+  if (parentOff) w.push(`${parentOff} item${parentOff > 1 ? "s are" : " is"} switched on inside a paused campaign, so they won't deliver yet.`);
+  return w;
+}
+const LABEL = {name:"Name", status:"Status", budget:"Budget", bid_amount:"Bid cap", countries:"Countries", age_min:"Age min", age_max:"Age max", end_time:"End"};
+const show = (field, v) => v === null || v === undefined || v === "" ? "—" : field === "budget" || field === "bid_amount" ? money(v) : field === "status" ? NICE(v) : field === "end_time" ? new Date(v).toLocaleString() : v;
+function openReview() {
+  const list = changeList();
+  $("dTitle").textContent = `Review ${list.length} change${list.length === 1 ? "" : "s"}`;
+  if (!list.length) { $("dBody").innerHTML = '<p class="muted">No changes yet. Edit cells in the grid, or select rows to bulk edit.</p>'; $("dPost").disabled = true; $("dInfo").textContent = ""; return $("dlg").showModal(); }
+  const bad = list.filter(c => problems(c).length).length, w = warnings(list);
+  $("dBody").innerHTML = (bad ? `<div class="notice bad">${bad} change${bad > 1 ? "s have" : " has"} a problem. Fix or revert ${bad > 1 ? "them" : "it"} before posting.</div>` : "")
+    + w.map(x => `<div class="notice warn">${esc(x)}</div>`).join("")
+    + list.map(c => {
+      const p = problems(c), r = results[c.key], name = c.row ? value(c.level, c.row, "name") : c.id;
+      const what = c.op === "copy" ? `Duplicate${c.to ? ` into ${esc(nameOf(c.level === "ad" ? "adset" : "campaign", c.to))}` : ""} (created paused${c.level !== "ad" ? ", with everything inside" : ""})`
+        : c.shown.map(([f, o, n]) => `${LABEL[f] || f}: <span class="old">${esc(show(f, o))}</span> → <b>${esc(show(f, n))}</b>`).join("<br>");
+      return `<div class="change"><span class="chip ${r?.ok ? "ok" : r?.error || p.length ? "bad" : ""}">${r?.ok ? "Posted" : r?.error ? "Failed" : p.length ? "Problem" : LEVELS[c.level].one}</span>
+        <div class="what"><b>${esc(name)}</b> <span class="muted">${LEVELS[c.level].one} · ${c.id}</span><br>${what}${p.length ? `<div class="bad">${esc(p.join(". "))}</div>` : ""}${r?.error ? `<div class="bad">${esc(r.error)}</div>` : ""}</div>
+        <button data-revert="${esc(c.key)}">Revert</button></div>`;
+    }).join("");
+  $("dPost").disabled = !!bad; $("dPost").textContent = `Post ${list.length} change${list.length === 1 ? "" : "s"} to Meta`;
+  $("dInfo").textContent = `Ad account: ${$("account").selectedOptions[0]?.text || ""}`;
+  $("dlg").open || $("dlg").showModal();
+}
+$("review").onclick = openReview;
+$("dClose").onclick = () => $("dlg").close();
+$("dBody").onclick = e => {
+  const k = e.target.dataset.revert; if (!k) return;
+  snapshot(); delete edits[k]; copies = copies.filter(c => c.key !== k); save(); render(); openReview();
+};
+$("dRevertAll").onclick = () => { if (!confirm("Revert every change you haven't posted?")) return; snapshot(); edits = {}; copies = []; results = {}; save(); render(); openReview(); };
+$("dPost").onclick = async () => {
+  const list = changeList(), w = warnings(list);
+  if (!confirm(`Post ${list.length} change${list.length === 1 ? "" : "s"} to ${$("account").selectedOptions[0].text}? They take effect right away.${w.length ? "\n\n" + w.join("\n") : ""}`)) return;
+  $("dPost").disabled = true; $("dPost").textContent = "Posting…";
+  try {
+    const {run_id} = await api("/api/editor/apply", {account_id: account(), changes: list.map(({row, shown, ...c}) => c)});
+    let state;
+    do { await new Promise(r => setTimeout(r, 1500)); state = await api("/api/run?id=" + run_id); } while (state.status === "running");
+    results = state.results || {};
+    // Posted changes become the new starting point; failed ones stay as edits.
+    snapshot();
+    for (const c of list) {
+      if (!results[c.key]?.ok) continue;
+      if (c.op === "copy") { copies = copies.filter(x => x.key !== c.key); continue; }
+      for (const [f, , n] of c.shown) {
+        const row = byId[c.level][c.id];
+        if (f === "budget") row[budgetField(row) || "daily_budget"] = String(Math.round(n * data.factor));
+        else if (f === "bid_amount") row.bid_amount = String(Math.round(n * data.factor));
+        else if (f === "end_time") row.end_time = new Date(n).toISOString();
+        else if (["countries","age_min","age_max"].includes(f)) row.targeting = c.fields.targeting;
+        else row[f] = n;
+      }
+      delete edits[c.key];
+    }
+    saveData(); save(); render(); openReview();
+    const ok = Object.values(results).filter(r => r.ok).length, failed = list.length - ok;
+    $("dBody").insertAdjacentHTML("afterbegin", `<div class="notice ${failed ? "bad" : ""}">${ok} posted${failed ? `, ${failed} failed (still listed below)` : ""}.${list.some(c => c.op === "copy" && results[c.key]?.ok) ? " Press Get latest from Meta to see the copies." : ""}${state.error ? " " + esc(state.error) : ""}</div>`);
+  } catch (e) { alert(e.message); }
+  $("dPost").textContent = "Post to Meta"; $("dPost").disabled = !changeList().length;
+};
+
+// ---- Download, CSV ----
+async function download() {
+  if (!account()) return alert("Choose an ad account first");
+  const pending = Object.keys(edits).length + copies.length;
+  $("download").disabled = true; $("download").textContent = "Downloading…";
+  try {
+    data = await api(`/api/editor/download?account=${account()}&preset=${$("preset").value}`);
+    data.fetched = new Date().toISOString();
+    index();
+    saveData();
+    // Drop edits for objects that no longer exist; keep the rest on top of the new copy.
+    for (const k of Object.keys(edits)) { const [l, id] = k.split(":"); if (!byId[l][id]) delete edits[k]; }
+    save(); render();
+    if (pending) $("fetched").textContent += ` · ${pending} unposted change${pending > 1 ? "s" : ""} kept`;
+  } catch (e) { alert("Couldn't download: " + e.message); }
+  $("download").disabled = false; $("download").textContent = "Get latest from Meta";
+}
+function saveData() {
+  try { localStorage["editor-data:" + account()] = JSON.stringify(data); }
+  catch { localStorage.removeItem("editor-data:" + account()); /* too big to keep offline */ }
+}
+function index() {
+  byId = {}; for (const [l, L] of Object.entries(LEVELS)) byId[l] = Object.fromEntries(data[L.edge].map(r => [r.id, r]));
+  $("fetched").textContent = `Downloaded ${new Date(data.fetched).toLocaleString()}`;
+}
+$("download").onclick = download;
+$("preset").onchange = () => data && download();
+
+function loadAccount() {
+  localStorage.account = account(); data = null; scope = {}; selected.clear(); history = []; future = []; results = {};
+  const saved = JSON.parse(localStorage["editor-edits:" + account()] || "{}");
+  edits = saved.edits || {}; copies = saved.copies || [];
+  try { data = JSON.parse(localStorage["editor-data:" + account()] || "null"); } catch { data = null; }
+  if (data) { index(); render(); }
+  else { $("grid").hidden = true; $("empty").hidden = false; $("tree").innerHTML = ""; $("tabs").innerHTML = ""; $("fetched").textContent = ""; updateCount(); }
+}
+$("account").onchange = loadAccount;
+
+const csvCell = v => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s; };
+$("export").onclick = () => {
+  if (!data) return;
+  const cols = COLS[level].filter(c => c.label);
+  const lines = [["id", ...cols.map(c => c.field || c.label)].join(","),
+    ...rows().map(r => [r.id, ...cols.map(c => { const v = colValue(c, r); return typeof v === "number" ? Math.round(v * 100) / 100 : v; })].map(csvCell).join(","))];
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\n")], {type:"text/csv"}));
+  a.download = `${LEVELS[level].edge}-${account()}.csv`; a.click();
+};
+function parseCsv(text) {
+  const out = [[]]; let cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"' && text[i+1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
+    else if (c === '"') q = true; else if (c === ",") { out.at(-1).push(cell); cell = ""; }
+    else if (c === "\n") { out.at(-1).push(cell); cell = ""; out.push([]); } else if (c !== "\r") cell += c;
+  }
+  out.at(-1).push(cell); return out.filter(r => r.some(v => v.trim()));
+}
+$("import").onchange = async e => {
+  const file = e.target.files[0]; e.target.value = ""; if (!file || !data) return;
+  const [head, ...lines] = parseCsv((await file.text()).replace(/^﻿/, ""));
+  const h = head.map(x => x.trim().toLowerCase());
+  const editable = ["name","status","budget","bid_amount","countries","age_min","age_max","end_time"];
+  let n = 0, missing = 0; snapshot();
+  for (const line of lines) {
+    const rec = Object.fromEntries(h.map((k, i) => [k, (line[i] ?? "").trim()]));
+    const lvl = Object.keys(LEVELS).find(l => byId[l][rec.id]);
+    if (!lvl) { missing++; continue; }
+    for (const f of editable) if (rec[f] !== undefined && rec[f] !== "" && (lvl !== "ad" || ["name","status"].includes(f))) {
+      setEdit(lvl, rec.id, f, f === "status" ? rec[f].toUpperCase() : rec[f], false); n++;
+    }
+  }
+  save(); render();
+  alert(`Imported ${n} edit${n === 1 ? "" : "s"}.${missing ? ` ${missing} row${missing > 1 ? "s" : ""} had an ID that isn't in the downloaded account.` : ""} Unchanged values are ignored. Review before posting.`);
+};
+
+// ---- Start ----
+api("/api/status").then(s => {
+  $("account").insertAdjacentHTML("beforeend", (s.accounts || []).map(a => a.error
+    ? `<option value="${esc(a.id)}" disabled>${esc(a.id)} (no access)</option>`
+    : `<option value="${esc(a.id)}">${esc(a.name)} · ${esc(a.id)}</option>`).join(""));
+  const last = (s.accounts || []).find(a => a.id === localStorage.account && !a.error);
+  if (last) { $("account").value = last.id; loadAccount(); }
+}).catch(e => alert(e.message));
+updateCount();
+</script>
+</body>
+</html>

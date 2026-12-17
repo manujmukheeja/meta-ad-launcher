@@ -1,6 +1,7 @@
 """Run: python3 -m unittest -v  (no network, nothing is sent to Meta)"""
 import unittest
 
+import editor
 import launcher
 import server
 from meta_api import MetaError
@@ -181,6 +182,23 @@ SIZES = [{"file_id": "s", "file_name": "x_1x1.jpg", "slot": "square"},
          {"file_id": "l", "file_name": "x_1200x628.jpg", "slot": "landscape"}]
 
 
+class IdentityTests(unittest.TestCase):
+    def creatives(self, *ads):
+        client = launcher.DryRunClient()
+        run(client, spec(*ads))
+        return [c["payload"] for c in client.calls if c["endpoint"].endswith("adcreatives")]
+
+    def test_partnership_ads_default_to_dynamic_identity(self):
+        made = self.creatives(*ALL_TYPES[2:])
+        self.assertEqual([c["branded_content"]["ad_format"] for c in made], [3, 3, 3])
+
+    def test_identity_can_be_changed(self):
+        made = self.creatives(ad(3, "partnership_code", ad_code="C", identity="1"))
+        self.assertEqual(made[0]["branded_content"]["ad_format"], 1)
+        bad = launcher.validate(spec(ad(3, "partnership_code", ad_code="C", identity="7")), CFG)
+        self.assertEqual(len(bad), 1)
+
+
 class SizeTests(unittest.TestCase):
     def creative(self, assets, **extra):
         client = launcher.DryRunClient()
@@ -247,6 +265,52 @@ class InstagramVideoTests(unittest.TestCase):
 
         state = run(Broken(), spec(ALL_TYPES[3]))
         self.assertEqual(state["ads"]["4"]["error"], "nope")
+
+
+class EditorAccount(launcher.DryRunClient):
+    """An ad account with one campaign, one ad set and one ad, all in account 1."""
+
+    def get(self, path, **params):
+        if path == "":
+            return {i: {"account_id": "9" if i == "666" else "1"} for i in params["ids"].split(",")}
+        return {"name": "Acct", "currency": "INR"}
+
+    def get_all(self, path, **params):
+        if path.endswith("/insights"):
+            level = params["level"]
+            return [{f"{level}_id": "1", "spend": "10.5", "impressions": "100", "clicks": "3",
+                     "actions": [{"action_type": "mobile_app_install", "value": "2"}]}]
+        return [{"id": "1", "name": path.split("/")[-1]}]
+
+
+class EditorTests(unittest.TestCase):
+    def test_download(self):
+        data = editor.download(EditorAccount(), "act_1")
+        self.assertEqual((len(data["campaigns"]), data["factor"]), (1, 100))
+        self.assertEqual(data["insights"]["1"]["installs"], 2)
+
+    def test_apply_updates_and_copies(self):
+        client = EditorAccount()
+        changes = [
+            {"key": "a", "op": "update", "level": "adset", "id": "1",
+             "fields": {"daily_budget": "2500.5", "status": "PAUSED"}},
+            {"key": "b", "op": "copy", "level": "ad", "id": "1", "to": "2"},
+            {"key": "c", "op": "update", "level": "ad", "id": "1", "fields": {"daily_budget": 5}},
+            {"key": "d", "op": "update", "level": "campaign", "id": "1", "fields": {"name": " "}},
+        ]
+        state = editor.apply(client, "1", "INR", changes, {}, lambda s: None)
+        self.assertEqual([state["results"][k]["ok"] for k in "abcd"], [True, True, False, False])
+        posts = [c for c in client.calls if "status" in c["payload"] or "copies" in c["endpoint"]]
+        self.assertEqual(posts[0]["payload"], {"daily_budget": 250050, "status": "PAUSED"})
+        self.assertEqual(posts[1]["payload"]["adset_id"], "2")
+        self.assertEqual(posts[1]["payload"]["status_option"], "PAUSED")
+
+    def test_other_accounts_objects_are_refused(self):
+        state = editor.apply(EditorAccount(), "1", "INR", [
+            {"key": "a", "op": "update", "level": "ad", "id": "666", "fields": {"name": "x"}}],
+            {}, lambda s: None)
+        self.assertEqual(state["status"], "stopped")
+        self.assertEqual(state["results"], {})
 
 
 class AccountTests(unittest.TestCase):

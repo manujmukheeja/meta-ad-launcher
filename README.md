@@ -46,6 +46,26 @@ For a CSV, use the columns `file_1x1`, `file_4x5`, `file_reel`, `file_story`, `f
 with file names you also drop into the page. `type` is `creative`, `partnership_new`,
 `partnership_code` or `partnership_post`.
 
+## Bulk editor
+
+The **Bulk editor** tab works like Google Ads Editor:
+
+1. Pick an ad account and press **Get latest from Meta**. Campaigns, ad sets and ads load with
+   their spend, installs and other numbers for the chosen dates.
+2. Edit in the grid: names, status, budgets, bid caps, countries, ages and end dates. Edited
+   cells turn yellow. Use the sidebar to narrow to one campaign or ad set.
+3. Select rows (shift-click for a range) to bulk edit: activate, pause, archive, set or change
+   budgets by %, find and replace in names, add a prefix or suffix, or duplicate into another
+   campaign or ad set. Copies are created paused.
+4. **Review and post** lists every change with before and after values, flags problems and
+   budget increases, and sends them to Meta. Failed changes stay listed with Meta's reason.
+
+Edits are kept in your browser until posted, so closing the page loses nothing. Undo and redo
+work with Cmd+Z and Shift+Cmd+Z. **Export CSV** downloads the grid; edit it in a spreadsheet and
+**Import edits** to bring the changes back (rows are matched by `id`).
+
+Not in the editor: changing an ad's creative, placements, audiences and bid strategy.
+
 ## Partnership ads
 
 | Type | What you need |
@@ -55,6 +75,10 @@ with file names you also drop into the page. `type` is `creative`, `partnership_
 | My file + creator | Your image or video and the creator's Instagram username |
 
 The creator must have approved your brand (account level) or that post.
+
+Every partnership ad uses **dynamic identity** by default (Meta picks whether to lead with the
+creator or the brand). Each ad has an **Identity** menu to switch to both accounts or the first
+account only; in a CSV use the `identity` column: `3` dynamic, `1` both, `2` first only.
 
 ## Not supported
 
@@ -73,6 +97,8 @@ Most likely to need adjusting:
   Partnership ads in app campaigns were not checked at all.
 - Several sizes in one ad: built from Meta's placement asset customization docs. The Reels
   placement names and its use with app promotion and partnership ads are not confirmed there.
+- Bulk editor duplicates use Meta's copies endpoint. Meta may refuse to copy campaigns or ad
+  sets with many ads in one go.
 - Video upload uses the standard chunked upload, not re-checked against current docs.
 
 If Meta rejects something, its error message appears next to the ad. Edit the row and press
