@@ -577,6 +577,7 @@ $("import").onchange = async e => {
 
 // ---- Start ----
 api("/api/status").then(s => {
+  if (!s.connected) $("fetched").innerHTML = `<span class="bad">Not connected: ${esc(s.message || "unknown problem")}</span>`;
   $("account").insertAdjacentHTML("beforeend", (s.accounts || []).map(a => a.error
     ? `<option value="${esc(a.id)}" disabled>${esc(a.id)} (no access)</option>`
     : `<option value="${esc(a.id)}">${esc(a.name)} · ${esc(a.id)}</option>`).join(""));

@@ -146,11 +146,11 @@ font:inherit}</style>
 <button>Sign in</button></form><p>MESSAGE</p>"""
 
 
-def make_client(cfg):
+def make_client(cfg, **options):
     if not cfg.get("ACCESS_TOKEN"):
-        raise MetaError("Add ACCESS_TOKEN to the .env file")
+        raise MetaError("Add ACCESS_TOKEN to the settings")
     return MetaClient(cfg["ACCESS_TOKEN"], cfg.get("APP_SECRET", ""),
-                      cfg.get("API_VERSION") or "v27.0")
+                      cfg.get("API_VERSION") or "v27.0", **options)
 
 
 def account_info(client, cfg):
@@ -250,15 +250,17 @@ def start_launch(spec, run_id):
 def start_download(body):
     """Downloads in the background; the page polls /api/run for progress and the data."""
     cfg = for_account(load_config(), body.get("account"))
-    client = make_client(cfg)
     state = {"run_id": uuid.uuid4().hex, "kind": "download", "status": "running",
              "progress": "Starting download"}
-    claim(state["run_id"])
-    save_run(state)
 
     def say(text):
         state["progress"] = text
         save_run(state)
+
+    client = make_client(cfg, retries=2, on_wait=lambda s: say(
+        f"Meta is limiting requests; waiting {s} seconds before trying again"))
+    claim(state["run_id"])
+    save_run(state)
 
     def work():
         try:
@@ -390,7 +392,7 @@ class Handler(BaseHTTPRequestHandler):
                 if missing:
                     return self.send(200, {"connected": False, "hosted": HOSTED,
                                            "message": "Missing settings: " + ", ".join(missing)})
-                rows = accounts(make_client(cfg), cfg)
+                rows = accounts(make_client(cfg, retries=0, timeout=20), cfg)
                 working = [r for r in rows if not r.get("error")]
                 return self.send(200, {
                     "connected": bool(working), "hosted": HOSTED, "accounts": rows,
@@ -406,6 +408,9 @@ class Handler(BaseHTTPRequestHandler):
         except (MetaError, OSError, ValueError, KeyError) as e:
             return self.send(200, {"connected": False, "hosted": HOSTED,
                                    "message": str(e), "error": str(e)})
+        except Exception as e:  # never leave the page waiting for an answer
+            message = f"Unexpected problem: {type(e).__name__}: {e}"
+            return self.send(500, {"connected": False, "message": message, "error": message})
         self.send(404, {"error": "not found"})
 
     def do_PUT(self):
@@ -467,6 +472,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, state)
         except (MetaError, OSError, ValueError, KeyError) as e:
             return self.send(400, {"error": str(e)})
+        except Exception as e:  # never leave the page waiting for an answer
+            return self.send(500, {"error": f"Unexpected problem: {type(e).__name__}: {e}"})
         self.send(404, {"error": "not found"})
 
 

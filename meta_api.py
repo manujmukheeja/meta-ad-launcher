@@ -10,7 +10,9 @@ import urllib.request
 import uuid
 
 # Meta rate-limit codes. These responses mean nothing was created, so retrying is safe.
-RATE_LIMIT_CODES = {4, 17, 32, 613, 80000, 80004}
+RATE_LIMIT_CODES = {4, 17, 32, 613} | set(range(80000, 80015))
+RATE_LIMIT_HELP = ("Meta is limiting requests from this token for now, usually because of many "
+                   "large downloads. Wait 15 to 60 minutes and try again.")
 
 
 class MetaError(Exception):
@@ -39,11 +41,15 @@ def _multipart(fields, files):
 
 
 class MetaClient:
-    def __init__(self, token, app_secret="", version="v27.0", sleep=time.sleep):
+    def __init__(self, token, app_secret="", version="v27.0", sleep=time.sleep,
+                 retries=4, timeout=300, on_wait=None):
+        """retries: how often to wait and retry when Meta limits requests.
+        on_wait(seconds) is told about each wait, so a page can show it."""
         self.token = token
         self.app_secret = app_secret
         self.base = f"https://graph.facebook.com/{version}"
         self.sleep = sleep
+        self.retries, self.timeout, self.on_wait = retries, timeout, on_wait
 
     def _request(self, method, path, params=None, files=None):
         params = dict(params or {})
@@ -60,20 +66,25 @@ class MetaClient:
         else:
             body = urllib.parse.urlencode({k: _encode(v) for k, v in params.items()}).encode()
 
-        for attempt in range(5):
+        for attempt in range(self.retries + 1):
             req = urllib.request.Request(url, data=body, headers=headers, method=method)
             try:
-                with urllib.request.urlopen(req, timeout=300) as resp:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                     return json.load(resp)
             except urllib.error.HTTPError as e:
                 try:
                     err = json.load(e).get("error", {})
                 except ValueError:
                     err = {}
-                if err.get("code") in RATE_LIMIT_CODES and attempt < 4:
+                limited = err.get("code") in RATE_LIMIT_CODES
+                if limited and attempt < self.retries:
+                    if self.on_wait:
+                        self.on_wait(30 * (attempt + 1))
                     self.sleep(30 * (attempt + 1))
                     continue
                 detail = err.get("error_user_msg") or err.get("message") or f"HTTP {e.code}"
+                if limited:
+                    detail = f"{RATE_LIMIT_HELP} Meta said: {detail}"
                 title = err.get("error_user_title")
                 codes = f"code {err.get('code')}/{err.get('error_subcode', '-')}"
                 raise MetaError(f"{path}: {title + ': ' if title else ''}{detail} ({codes})",

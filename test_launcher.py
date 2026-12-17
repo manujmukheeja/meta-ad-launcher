@@ -155,6 +155,29 @@ class AppAndExistingTests(unittest.TestCase):
         self.assertEqual(len(launcher.validate(s, CFG, targets)), 1)
 
 
+class RateLimitTests(unittest.TestCase):
+    def test_limited_check_fails_fast_with_advice(self):
+        import io
+        import urllib.error
+        import meta_api
+        body = b'{"error": {"message": "User request limit reached", "code": 17}}'
+        waits = []
+        original = meta_api.urllib.request.urlopen
+
+        def limited(req, timeout):
+            raise urllib.error.HTTPError(req.full_url, 400, "", {}, io.BytesIO(body))
+
+        meta_api.urllib.request.urlopen = limited
+        try:
+            client = meta_api.MetaClient("t", sleep=waits.append, retries=0)
+            with self.assertRaises(MetaError) as e:
+                client.get("act_1")
+            self.assertIn("Wait 15 to 60 minutes", str(e.exception))
+            self.assertEqual(waits, [])
+        finally:
+            meta_api.urllib.request.urlopen = original
+
+
 class LoginTests(unittest.TestCase):
     def setUp(self):
         server.TEAM_PASSWORD = "a-long-team-password"

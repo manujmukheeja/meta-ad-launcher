@@ -710,7 +710,9 @@ $("settingsForm").onsubmit = async e => {
   try { await api("/api/settings", Object.fromEntries(new FormData(e.target))); location.reload(); }
   catch (err) { $("conn").className = "pill bad"; $("conn").textContent = err.message; }
 };
-api("/api/status").then(s => {
+const statusTimer = setTimeout(() => { $("conn").className = "pill bad"; $("conn").textContent = "Meta is slow to answer"; }, 25000);
+api("/api/status").catch(e => ({connected: false, message: e.message})).then(s => {
+  clearTimeout(statusTimer);
   $("settings").hidden = !!s.hosted || s.connected;
   $("conn").className = "pill " + (s.connected ? "ok" : "bad");
   $("conn").textContent = s.connected ? "Connected to Meta" : "Not connected";
