@@ -74,7 +74,7 @@ class LauncherTests(unittest.TestCase):
 
     def test_validation_catches_bad_rows(self):
         errors = launcher.validate(
-            spec(ad(1, "video", file_id="a", file_name="a.jpg"),
+            spec(ad(1, "video", file_id="a", file_name="a.gif"),
                  ad(2, "partnership_code", url="http://x"), age_max="40"), CFG)
         self.assertEqual(len(errors), 4)
 
@@ -172,6 +172,46 @@ class LoginTests(unittest.TestCase):
             self.assertFalse(server.check_password("a", "guess")[0])
         self.assertFalse(server.check_password("a", "a-long-team-password")[0])
         self.assertTrue(server.check_password("b", "a-long-team-password")[0])
+
+
+SIZES = [{"file_id": "s", "file_name": "x_1x1.jpg", "slot": "square"},
+         {"file_id": "f", "file_name": "x_4x5.jpg", "slot": "feed"},
+         {"file_id": "r", "file_name": "x_reel.jpg", "slot": "reel"},
+         {"file_id": "t", "file_name": "x_story.jpg", "slot": "story"},
+         {"file_id": "l", "file_name": "x_1200x628.jpg", "slot": "landscape"}]
+
+
+class SizeTests(unittest.TestCase):
+    def creative(self, assets, **extra):
+        client = launcher.DryRunClient()
+        run(client, spec(ad(1, "creative", assets=assets, primary_text="Hi", **extra)))
+        return next(c["payload"] for c in client.calls if c["endpoint"].endswith("adcreatives"))
+
+    def test_five_sizes_make_one_placement_creative(self):
+        feed = self.creative(SIZES)["asset_feed_spec"]
+        self.assertEqual(len(feed["images"]), 5)
+        self.assertEqual([r["image_label"]["name"] for r in feed["asset_customization_rules"]],
+                         ["feed", "reel", "story", "landscape", "default"])
+        self.assertEqual(feed["asset_customization_rules"][-1]["customization_spec"], {})
+        self.assertEqual(feed["bodies"], [{"text": "Hi"}])
+
+    def test_one_vertical_video_fills_reels_and_stories(self):
+        videos = [{"file_id": "f", "file_name": "a.mp4", "slot": "feed"},
+                  {"file_id": "v", "file_name": "b.mp4", "slot": "vertical"}]
+        feed = self.creative(videos)["asset_feed_spec"]
+        self.assertEqual(feed["ad_formats"], ["SINGLE_VIDEO"])
+        self.assertEqual([t["name"] for t in feed["videos"][1]["adlabels"]], ["reel", "story"])
+        self.assertNotIn("explore_home", str(feed["asset_customization_rules"]))
+
+    def test_single_file_stays_simple(self):
+        self.assertNotIn("asset_feed_spec", self.creative(SIZES[:1]))
+
+    def test_size_mistakes_are_caught(self):
+        mixed = SIZES[:1] + [{"file_id": "v", "file_name": "b.mp4", "slot": "reel"}]
+        double = SIZES[:2] + [{"file_id": "z", "file_name": "z.jpg", "slot": "feed"}]
+        for assets in (mixed, double):
+            self.assertEqual(len(launcher.validate(
+                spec(ad(1, "creative", assets=assets)), CFG)), 1)
 
 
 class InstagramVideoTests(unittest.TestCase):

@@ -1,4 +1,4 @@
-# Meta Ads Launcher
+# Manuj's Meta Ads Launcher
 
 A local web app that creates Meta campaigns: static, video and partnership ads.
 Needs only the Python 3 that ships with macOS.
@@ -29,8 +29,22 @@ tick ad sets (across campaigns if you like), and add ads. Every ad goes into eve
 set. Activate switches on only the new ads; paused ad sets and campaigns stay paused. In a
 running ad set, activated ads spend from its current budget. Meta allows 50 ads per ad set.
 
-For a CSV, the `file` column must match a file name you drop into the page.
-`type` is one of `image`, `video`, `partnership_new`, `partnership_code`, `partnership_post`.
+**Sizes**: drop all files at once. The page reads each file's size and groups files with the
+same name into one ad, e.g. `Diwali_1x1.jpg`, `Diwali_4x5.jpg`, `Diwali_9x16_reel.jpg`,
+`Diwali_9x16_story.jpg`, `Diwali_1200x628.jpg`. Name 9:16 files with `reel` or `story`; one 9:16
+file without either is used for both. Statics and videos are separate ads.
+
+| Size | Shown in |
+|---|---|
+| 4:5 | Facebook feed, Marketplace, video feeds; Instagram feed, Explore, profile |
+| 9:16 Reels | Facebook and Instagram Reels |
+| 9:16 Stories | Facebook and Instagram Stories |
+| 1.91:1 | Facebook right column and search, Audience Network |
+| 1:1 | Every other placement (or the first file, if there is no 1:1) |
+
+For a CSV, use the columns `file_1x1`, `file_4x5`, `file_reel`, `file_story`, `file_landscape`
+with file names you also drop into the page. `type` is `creative`, `partnership_new`,
+`partnership_code` or `partnership_post`.
 
 ## Partnership ads
 
@@ -57,6 +71,8 @@ Most likely to need adjusting:
 - `partnership_code` and `partnership_post`: built from Meta's boost-existing-post page.
 - App promotion: built from Meta's mobile app ads docs, which mix old and current wording.
   Partnership ads in app campaigns were not checked at all.
+- Several sizes in one ad: built from Meta's placement asset customization docs. The Reels
+  placement names and its use with app promotion and partnership ads are not confirmed there.
 - Video upload uses the standard chunked upload, not re-checked against current docs.
 
 If Meta rejects something, its error message appears next to the ad. Edit the row and press

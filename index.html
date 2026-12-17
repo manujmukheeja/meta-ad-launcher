@@ -3,161 +3,251 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Meta Ads Launcher</title>
+<title>Manuj's Meta Ads Launcher</title>
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--text:#1c1e21;--muted:#65676b;--line:#dadde1;--accent:#0866ff;--bad:#c0262d;--ok:#1a7f37}
-@media(prefers-color-scheme:dark){:root{--bg:#18191a;--card:#242526;--text:#e4e6eb;--muted:#b0b3b8;--line:#3e4042;--accent:#4c8dff;--bad:#ff7b81;--ok:#56d364}}
+:root{--bg:#f2f4f7;--card:#fff;--text:#111827;--muted:#6b7280;--line:#e3e6eb;--soft:#f7f8fa;--accent:#0866ff;--accent-soft:#e8f0ff;--bad:#c0262d;--bad-soft:#fdecec;--ok:#16794a;--ok-soft:#e6f5ee;--warn:#9a6700;--shadow:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.08)}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#1a1d23;--text:#e8eaed;--muted:#9aa0a8;--line:#2c3038;--soft:#22262d;--accent:#4c8dff;--accent-soft:#1c2a45;--bad:#ff7b81;--bad-soft:#3a1d20;--ok:#4cc38a;--ok-soft:#173326;--warn:#e3b341;--shadow:none}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,system-ui,sans-serif}
-main{max-width:980px;margin:0 auto;padding:24px 16px 80px}
-h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 12px}
-section,.ad{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-top:16px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
-label{display:block;font-size:12px;color:var(--muted)}
-input,select,textarea{display:block;width:100%;margin-top:4px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--text);font:inherit}
-input[type=checkbox],input[type=radio]{display:inline;width:auto;margin:0 6px 0 0}
-button{padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--text);font:inherit;cursor:pointer}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line)}
+.bar{max-width:1040px;margin:0 auto;padding:12px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.brand{display:flex;gap:10px;align-items:center;margin-right:auto}
+.logo{width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#0866ff,#7b3fe4);color:#fff;display:grid;place-items:center;font-weight:700}
+.brand b{font-size:16px;display:block;line-height:1.2}.brand small{color:var(--muted)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;font-size:12px;background:var(--soft);color:var(--muted)}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}.pill.bad{background:var(--bad-soft);color:var(--bad)}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+#account{min-width:260px;margin:0}
+main{max-width:1040px;margin:0 auto;padding:20px 20px 120px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-top:16px;box-shadow:var(--shadow)}
+.card h2{font-size:16px;margin:0 0 4px;display:flex;gap:10px;align-items:center}
+.step{width:24px;height:24px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-size:12px;font-weight:700;flex:none}
+.hint{color:var(--muted);font-size:13px;margin:0 0 14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
+label{display:block;font-size:12px;font-weight:600;color:var(--muted)}
+input,select,textarea{display:block;width:100%;margin-top:5px;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--text);font:inherit;font-weight:400}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+textarea{resize:vertical}
+.check{display:flex;gap:8px;align-items:center;font-weight:500;color:var(--text);font-size:13px}
+.check input{width:auto;margin:0}
+button{padding:9px 16px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--text);font:inherit;font-weight:600;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-button:disabled{opacity:.5;cursor:default}
-.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
-.drop{border:2px dashed var(--line);border-radius:8px;padding:20px;text-align:center;color:var(--muted)}
-.drop.over{border-color:var(--accent)}
+button.primary:hover:not(:disabled){filter:brightness(1.08);color:#fff}
+button.danger{background:var(--ok);border-color:var(--ok);color:#fff}
+button.link{border:0;background:none;padding:4px 6px;color:var(--muted);font-weight:500}
+button:disabled{opacity:.45;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+.seg{display:inline-flex;background:var(--soft);border:1px solid var(--line);border-radius:11px;padding:3px;gap:3px;flex-wrap:wrap}
+.seg label{margin:0;padding:8px 14px;border-radius:8px;cursor:pointer;color:var(--muted);font-size:13px}
+.seg input{display:none}
+.seg label:has(input:checked){background:var(--card);color:var(--text);box-shadow:var(--shadow)}
+details.more{margin-top:14px}details.more summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:13px}
+details.more[open] summary{margin-bottom:12px}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:26px;text-align:center;color:var(--muted);background:var(--soft);cursor:pointer}
+.drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.drop b{color:var(--text);display:block;font-size:15px;margin-bottom:4px}
+.ad{border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:14px;background:var(--card)}
+.adhead{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+.adhead input{margin:0;font-weight:600;font-size:15px;flex:1}
+.adhead select{margin:0;width:auto}
+.num{color:var(--muted);font-weight:700;font-size:12px;min-width:26px}
+.slots{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:14px}
+@media(max-width:720px){.slots{grid-template-columns:repeat(2,1fr)}header{position:static}#account{min-width:0;width:100%}}
+.slot{border:1px dashed var(--line);border-radius:10px;padding:8px;text-align:center;background:var(--soft);cursor:pointer;position:relative;min-height:150px;display:flex;flex-direction:column;justify-content:space-between}
+.slot.filled{border-style:solid;cursor:default;background:var(--card)}
+.slot:not(.filled):hover{border-color:var(--accent)}
+.frame{margin:6px auto;background:var(--line);border-radius:5px;display:grid;place-items:center;overflow:hidden;color:var(--muted);font-size:20px;max-width:100%}
+.frame img,.frame video{width:100%;height:100%;object-fit:cover}
+.slot b{font-size:12px;display:block}.slot small{color:var(--muted);font-size:11px;display:block;line-height:1.3}
+.slot .fname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.slot .x{position:absolute;top:4px;right:4px;width:22px;height:22px;padding:0;border-radius:50%;font-size:12px;line-height:1}
+.unsorted{background:var(--soft);border-radius:9px;padding:10px;margin-bottom:12px;font-size:13px}
 .muted{color:var(--muted)}.bad{color:var(--bad)}.ok{color:var(--ok)}
-pre{overflow:auto;max-height:400px;background:var(--bg);padding:12px;border-radius:6px;font-size:12px}
-.adhead{display:flex;justify-content:space-between;gap:8px;margin-bottom:10px}
+.notice{padding:12px 14px;border-radius:10px;margin-top:12px;font-size:13px}
+.notice.bad{background:var(--bad-soft)}.notice.ok{background:var(--ok-soft)}.notice.info{background:var(--accent-soft)}
+.notice ul{margin:6px 0 0;padding-left:18px}
+.results{list-style:none;padding:0;margin:12px 0 0}
+.results li{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line);font-size:13px}
+.chip{font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--soft);color:var(--muted);flex:none}
+.chip.ok{background:var(--ok-soft);color:var(--ok)}.chip.bad{background:var(--bad-soft);color:var(--bad)}
+.tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.tag{background:var(--accent-soft);color:var(--accent);border:0;border-radius:99px;padding:4px 10px;font-size:12px}
+.adsets{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:9px;padding:6px 10px;margin-top:12px}
+.adsets .check{padding:6px 0}
+pre{overflow:auto;max-height:380px;background:var(--soft);padding:12px;border-radius:9px;font-size:12px}
+.actions{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);z-index:5}
+.actions .bar{justify-content:flex-end}
+.actions .summary{margin-right:auto;color:var(--muted);font-size:13px}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
+<header><div class="bar">
+  <div class="brand"><div class="logo">M</div><div><b>Manuj's Meta Ads Launcher</b><small>Static, video and partnership ads, every size</small></div></div>
+  <span id="conn" class="pill">Connecting…</span>
+  <select id="account" aria-label="Ad account"><option value="">Choose an ad account</option></select>
+</div></header>
+
 <main>
-<h1>Meta Ads Launcher</h1>
-<div id="conn" class="muted">Checking connection…</div>
-<section id="settings">
-<details>
-<summary>Connection settings</summary>
-<div class="row muted">Saved only to the .env file on this Mac. Saved values are never shown again; leave a field blank to keep it.</div>
-<form id="settingsForm" autocomplete="off">
-<div class="grid">
-<label>Access token<input type="password" name="ACCESS_TOKEN" autocomplete="new-password"></label>
-<label>Facebook Page ID<input name="PAGE_ID"></label>
-<label>Instagram account ID<input name="IG_USER_ID"></label>
-<label>Pixel ID<input name="PIXEL_ID"></label>
-<label>App secret (only if required)<input type="password" name="APP_SECRET" autocomplete="new-password"></label>
-</div>
-<div class="row"><button class="primary">Save and connect</button></div>
-</form>
-</details>
+<section id="settings" class="card" hidden>
+  <h2>Connection settings</h2>
+  <p class="hint">Saved only on this computer. Saved values are never shown again; leave a field blank to keep it.</p>
+  <form id="settingsForm" autocomplete="off">
+    <div class="grid">
+      <label>Access token<input type="password" name="ACCESS_TOKEN" autocomplete="new-password"></label>
+      <label>Facebook Page ID<input name="PAGE_ID"></label>
+      <label>Instagram account ID<input name="IG_USER_ID"></label>
+      <label>Pixel ID<input name="PIXEL_ID"></label>
+      <label>App secret (only if required)<input type="password" name="APP_SECRET" autocomplete="new-password"></label>
+    </div>
+    <div class="row"><button class="primary">Save and connect</button></div>
+  </form>
 </section>
 
-<div class="grid" style="margin-top:12px">
-<label>Ad account<select id="account"><option value="">Choose an ad account</option></select></label>
-</div>
-<div class="row">
-<label><input type="radio" name="mode" value="new" checked> New campaign</label>
-<label><input type="radio" name="mode" value="existing"> Add creatives to existing campaigns and ad sets</label>
-</div>
-
-<section class="existing-only" hidden>
-<h2>Where the ads go</h2>
-<div class="grid">
-<label>Campaign<select id="campaignPick"><option value="">Choose a campaign</option></select></label>
-<label>Find campaign<input id="campaignFind" placeholder="Type part of the name"></label>
-</div>
-<div class="row muted">Tick ad sets, from one campaign or several. Every ad below goes into each ticked ad set.</div>
-<div id="adsetList"></div>
-<div id="chosen" class="row"></div>
+<section class="card">
+  <h2><span class="step">1</span>What are you doing?</h2>
+  <p class="hint">Launch a fresh campaign, or drop new creatives into campaigns that are already running.</p>
+  <div class="seg">
+    <label><input type="radio" name="mode" value="new" checked>New campaign</label>
+    <label><input type="radio" name="mode" value="existing">Add creatives to existing ad sets</label>
+  </div>
 </section>
 
-<section class="new-only">
-<h2>1. Campaign</h2>
-<div class="grid">
-<label>Campaign name<input id="c_name"></label>
-<label>Objective<select id="c_objective">
-<option value="OUTCOME_APP_PROMOTION">App promotion</option><option value="OUTCOME_SALES">Sales (website)</option><option value="OUTCOME_LEADS">Leads (website)</option>
-<option value="OUTCOME_TRAFFIC">Traffic</option><option value="OUTCOME_AWARENESS">Awareness</option>
-<option value="OUTCOME_ENGAGEMENT">Video views</option></select></label>
-<label>Budget set on<select id="c_budget_level"><option value="adset">Each ad set</option><option value="campaign">Campaign (Advantage+ budget)</option></select></label>
-<label>Daily budget <span id="cur"></span><input id="c_daily_budget" type="number" min="1" step="any"></label>
-<label>Special ad category<select id="c_special_category"><option value="">None</option><option>HOUSING</option><option>EMPLOYMENT</option><option>FINANCIAL_PRODUCTS_SERVICES</option><option>ISSUES_ELECTIONS_POLITICS</option><option>ONLINE_GAMBLING_AND_GAMING</option></select></label>
-</div>
-<div class="grid app-only" style="margin-top:12px">
-<label>App<select id="appPick"><option value="">Type the details, or pick an app</option></select></label>
-<label>App ID<input id="c_application_id"></label>
-<label>App Store or Google Play link<input id="c_object_store_url" placeholder="https://"></label>
-</div>
-<div class="row app-only"><label><input type="checkbox" id="c_skadnetwork" checked>iOS 14+ campaign (SKAdNetwork). Ignored for Android.</label></div>
+<section class="card existing-only" hidden>
+  <h2><span class="step">2</span>Where should the ads go?</h2>
+  <p class="hint">Tick ad sets from one or more campaigns. Every ad below goes into each ticked ad set.</p>
+  <div class="grid">
+    <label>Search campaigns<input id="campaignFind" placeholder="Type part of the name"></label>
+    <label>Campaign<select id="campaignPick"><option value="">Choose a campaign</option></select></label>
+  </div>
+  <div id="adsetList"></div>
+  <div id="chosen" class="tags"></div>
 </section>
 
-<section class="new-only">
-<h2>2. Audience and delivery</h2>
-<div class="grid">
-<label>Ad set structure<select id="a_structure"><option value="shared">All ads in one ad set</option><option value="per_ad">One ad set per ad</option></select></label>
-<label>Ad set name (optional)<input id="a_name"></label>
-<label>Countries (e.g. IN, AE)<input id="a_countries" value="IN"></label>
-<label>Min age<input id="a_age_min" type="number" value="18"></label>
-<label>Max age<input id="a_age_max" type="number" value="65"></label>
-<label>Gender<select id="a_gender"><option value="">All</option><option value="1">Men</option><option value="2">Women</option></select></label>
-<label>Optimize for<select id="a_optimization_goal"></select></label>
-<label class="ev">Conversion event<select id="a_event"></select></label>
-<label class="px">Pixel ID (blank = from .env)<input id="a_pixel_id"></label>
-<label>Start (optional)<input id="a_start_time" type="datetime-local"></label>
-<label>End (optional)<input id="a_end_time" type="datetime-local"></label>
-<label>Advertiser name (EU targeting only)<input id="a_dsa_name"></label>
-</div>
-<div class="row"><label><input type="checkbox" id="a_advantage_audience" checked>Advantage+ audience</label></div>
+<section class="card new-only">
+  <h2><span class="step">2</span>Campaign</h2>
+  <p class="hint">Everything is created paused, so nothing spends until you activate it.</p>
+  <div class="grid">
+    <label>Campaign name<input id="c_name" placeholder="e.g. IN_Android_AppInstall_Diwali"></label>
+    <label>Objective<select id="c_objective">
+      <option value="OUTCOME_APP_PROMOTION">App promotion</option><option value="OUTCOME_SALES">Sales (website)</option>
+      <option value="OUTCOME_LEADS">Leads (website)</option><option value="OUTCOME_TRAFFIC">Traffic</option>
+      <option value="OUTCOME_AWARENESS">Awareness</option><option value="OUTCOME_ENGAGEMENT">Video views</option></select></label>
+    <label>Daily budget <span id="cur"></span><input id="c_daily_budget" type="number" min="1" step="any" placeholder="e.g. 5000"></label>
+    <label>Budget set on<select id="c_budget_level"><option value="adset">Each ad set</option><option value="campaign">Campaign (Advantage+ budget)</option></select></label>
+  </div>
+  <div class="grid app-only" style="margin-top:14px">
+    <label>App<select id="appPick"><option value="">Pick an app, or type below</option></select></label>
+    <label>App ID<input id="c_application_id"></label>
+    <label>App Store or Google Play link<input id="c_object_store_url" placeholder="https://"></label>
+  </div>
+  <div class="row app-only"><label class="check"><input type="checkbox" id="c_skadnetwork" checked>iOS 14+ campaign (SKAdNetwork). Ignored for Android.</label></div>
+  <details class="more"><summary>More campaign options</summary>
+    <div class="grid"><label>Special ad category<select id="c_special_category"><option value="">None</option><option>HOUSING</option><option>EMPLOYMENT</option><option>FINANCIAL_PRODUCTS_SERVICES</option><option>ISSUES_ELECTIONS_POLITICS</option><option>ONLINE_GAMBLING_AND_GAMING</option></select></label></div>
+  </details>
 </section>
 
-<section>
-<h2>Ads</h2>
-<div id="drop" class="drop">Drop images and videos here (one ad is created per file)
-<div class="row" style="justify-content:center"><input type="file" id="files" multiple accept=".jpg,.jpeg,.png,.mp4,.mov,.m4v" style="width:auto"></div></div>
-<div class="row">
-<button data-add="partnership_code">+ Partnership (ad code)</button>
-<button data-add="partnership_post">+ Partnership (creator post ID)</button>
-<button data-add="image">+ Blank ad</button>
-<label>Import CSV<input type="file" id="csv" accept=".csv"></label>
-<a id="tpl" download="ads-template.csv">CSV template</a>
-</div>
-<div class="row muted">Defaults below fill any ad field you leave blank.</div>
-<div class="grid">
-<label>Primary text<textarea id="d_primary_text" rows="2"></textarea></label>
-<label>Headline<input id="d_headline"></label>
-<label>Description<input id="d_description"></label>
-<label>Website URL (not needed for app campaigns)<input id="d_url" placeholder="https://"></label>
-<label>App deep link (optional)<input id="d_app_link"></label>
-<label>Button<select id="d_cta"></select></label>
-<label>URL tags<input id="d_url_tags" placeholder="utm_source=meta&utm_campaign={{campaign.name}}"></label>
-</div>
-<div id="ads"></div>
+<section class="card new-only">
+  <h2><span class="step">3</span>Audience and delivery</h2>
+  <p class="hint">Placements are automatic, so each size below shows where it fits best.</p>
+  <div class="grid">
+    <label>Countries<input id="a_countries" value="IN" placeholder="IN, AE"></label>
+    <label>Optimize for<select id="a_optimization_goal"></select></label>
+    <label class="ev">Event<select id="a_event"></select></label>
+    <label class="px">Pixel ID (blank = default)<input id="a_pixel_id"></label>
+    <label>Min age<input id="a_age_min" type="number" value="18"></label>
+    <label>Max age<input id="a_age_max" type="number" value="65"></label>
+    <label>Gender<select id="a_gender"><option value="">All</option><option value="1">Men</option><option value="2">Women</option></select></label>
+  </div>
+  <div class="row"><label class="check"><input type="checkbox" id="a_advantage_audience" checked>Advantage+ audience (lets Meta go beyond these settings)</label></div>
+  <details class="more"><summary>More delivery options</summary>
+    <div class="grid">
+      <label>Ad set structure<select id="a_structure"><option value="shared">All ads in one ad set</option><option value="per_ad">One ad set per ad</option></select></label>
+      <label>Ad set name<input id="a_name" placeholder="Default: campaign name - Ad set"></label>
+      <label>Start<input id="a_start_time" type="datetime-local"></label>
+      <label>End<input id="a_end_time" type="datetime-local"></label>
+      <label>Advertiser name (EU only)<input id="a_dsa_name"></label>
+    </div>
+  </details>
 </section>
 
-<section>
-<h2>Launch</h2>
-<div class="muted">Everything is created <b>paused</b>. Nothing spends until you press Activate.</div>
-<div class="row">
-<button id="preview">Preview (sends nothing)</button>
-<button id="launch" class="primary">Create paused campaign</button>
-<button id="activate" hidden>Activate (starts spending)</button>
-<button id="reset" hidden>Start over</button>
-</div>
-<div id="out"></div>
+<section class="card">
+  <h2><span class="step" id="adsStep">4</span>Ads</h2>
+  <p class="hint">Drop all your files at once. Sizes are detected automatically, and files with the same name (e.g. <i>Diwali_1x1.jpg</i>, <i>Diwali_9x16_story.jpg</i>) become one ad with every size. Statics and videos become separate ads.</p>
+  <div id="drop" class="drop"><b>Drop images and videos here</b>or click to choose files · JPG, PNG, MP4, MOV
+    <input type="file" id="files" multiple accept=".jpg,.jpeg,.png,.mp4,.mov,.m4v" hidden></div>
+  <div class="row">
+    <button data-add="creative">+ Empty ad</button>
+    <button data-add="partnership_code">+ Partnership (ad code)</button>
+    <button data-add="partnership_post">+ Partnership (creator post ID)</button>
+    <span class="muted" style="margin-left:auto">Bulk: <label style="display:inline;cursor:pointer;color:var(--accent)">import CSV<input type="file" id="csv" accept=".csv" hidden></label> · <a id="tpl" download="ads-template.csv" style="color:var(--accent)">template</a></span>
+  </div>
+  <input type="file" id="slotFile" accept=".jpg,.jpeg,.png,.mp4,.mov,.m4v" hidden>
+  <div id="ads"></div>
+</section>
+
+<section class="card">
+  <h2><span class="step" id="textStep">5</span>Shared text and link</h2>
+  <p class="hint">Used for every ad that leaves the field empty.</p>
+  <div class="grid">
+    <label style="grid-column:1/-1">Primary text<textarea id="d_primary_text" rows="2"></textarea></label>
+    <label>Headline<input id="d_headline"></label>
+    <label>Description<input id="d_description"></label>
+    <label>Website URL <span class="muted" style="font-weight:400">(not for app ads)</span><input id="d_url" placeholder="https://"></label>
+    <label>Button<select id="d_cta"></select></label>
+  </div>
+  <details class="more"><summary>Tracking and deep links</summary>
+    <div class="grid">
+      <label>URL tags<input id="d_url_tags" placeholder="utm_source=meta&utm_campaign={{campaign.name}}"></label>
+      <label>App deep link<input id="d_app_link"></label>
+    </div>
+  </details>
+</section>
+
+<section class="card" id="resultCard" hidden>
+  <h2>Result</h2>
+  <div id="out"></div>
 </section>
 </main>
 
+<div class="actions"><div class="bar">
+  <span class="summary" id="summary"></span>
+  <button id="reset" class="link" hidden>Start over</button>
+  <button id="preview">Check</button>
+  <button id="launch" class="primary">Create paused campaign</button>
+  <button id="activate" class="danger" hidden>Activate and start spending</button>
+</div></div>
+
 <script>
 const $ = id => document.getElementById(id);
-const EVENTS = {OUTCOME_SALES:["PURCHASE","ADD_TO_CART","INITIATED_CHECKOUT"],OUTCOME_LEADS:["LEAD","COMPLETE_REGISTRATION"]};
-const GOALS = {OUTCOME_SALES:["OFFSITE_CONVERSIONS"],OUTCOME_LEADS:["OFFSITE_CONVERSIONS"],OUTCOME_TRAFFIC:["LANDING_PAGE_VIEWS","LINK_CLICKS"],OUTCOME_AWARENESS:["REACH"],OUTCOME_ENGAGEMENT:["THRUPLAY"]};
-EVENTS.OUTCOME_APP_PROMOTION = ["PURCHASE","ADD_TO_CART","INITIATED_CHECKOUT","COMPLETE_REGISTRATION","START_TRIAL","SUBSCRIBE"];
-GOALS.OUTCOME_APP_PROMOTION = ["APP_INSTALLS","OFFSITE_CONVERSIONS","VALUE"];
+const EVENTS = {OUTCOME_SALES:["PURCHASE","ADD_TO_CART","INITIATED_CHECKOUT"],OUTCOME_LEADS:["LEAD","COMPLETE_REGISTRATION"],
+  OUTCOME_APP_PROMOTION:["PURCHASE","ADD_TO_CART","INITIATED_CHECKOUT","COMPLETE_REGISTRATION","START_TRIAL","SUBSCRIBE"]};
+const GOALS = {OUTCOME_SALES:["OFFSITE_CONVERSIONS"],OUTCOME_LEADS:["OFFSITE_CONVERSIONS"],OUTCOME_TRAFFIC:["LANDING_PAGE_VIEWS","LINK_CLICKS"],
+  OUTCOME_AWARENESS:["REACH"],OUTCOME_ENGAGEMENT:["THRUPLAY"],OUTCOME_APP_PROMOTION:["APP_INSTALLS","OFFSITE_CONVERSIONS","VALUE"]};
+const GOAL_NAMES = {APP_INSTALLS:"App installs",OFFSITE_CONVERSIONS:"Conversions (an event)",VALUE:"Purchase value",LANDING_PAGE_VIEWS:"Landing page views",LINK_CLICKS:"Link clicks",REACH:"Reach",THRUPLAY:"ThruPlays"};
 const CTAS = ["INSTALL_MOBILE_APP","USE_MOBILE_APP","PLAY_GAME","LEARN_MORE","SHOP_NOW","ORDER_NOW","SIGN_UP","DOWNLOAD","BOOK_TRAVEL","SUBSCRIBE","GET_OFFER","CONTACT_US"];
-const TYPES = {image:"Static image",video:"Video",partnership_new:"Partnership: my file + creator",partnership_code:"Partnership: ad code",partnership_post:"Partnership: creator post ID"};
-const FIELDS = ["name","type","file","primary_text","headline","description","url","cta","url_tags","app_link","ad_code","ig_media_id","creator_username"];
-let ads = [], runId = null, activated = false;
-const library = {}; // lower-case file name -> {file_id, file_name}
+const TYPES = {creative:"My creatives",partnership_new:"Partnership: my creatives + creator",partnership_code:"Partnership: ad code",partnership_post:"Partnership: creator post ID"};
+// Size slots, in the order shown. "vertical" means one 9:16 file used for both Reels and Stories.
+const SLOTS = [
+  {id:"square", label:"1:1", where:"Default for any other placement", w:1, h:1},
+  {id:"feed", label:"4:5", where:"All feeds", w:4, h:5},
+  {id:"reel", label:"9:16 Reels", where:"Facebook and Instagram Reels", w:9, h:16},
+  {id:"story", label:"9:16 Stories", where:"Facebook and Instagram Stories", w:9, h:16},
+  {id:"landscape", label:"1.91:1", where:"Right column, search, Audience Network", w:1.91, h:1},
+];
+const SLOT_NAMES = {square:"1:1",feed:"4:5",reel:"9:16 Reels",story:"9:16 Stories",vertical:"9:16 Reels + Stories",landscape:"1.91:1"};
+const CSV_SLOTS = {file_1x1:"square",file_4x5:"feed",file_reel:"reel",file_story:"story",file_landscape:"landscape",file:""};
+const FIELDS = ["name","type","primary_text","headline","description","url","cta","url_tags","app_link","ad_code","ig_media_id","creator_username"];
+let ads = [], runId = null, activated = false, targetAd = null, targetSlot = null;
+const library = {};   // lower-case file name -> asset info, for CSV matching
+const previews = {};  // file id -> local preview URL
 
-const opts = (values, sel, labels) => values.map(v => `<option value="${v}"${v===sel?" selected":""}>${labels?labels[v]:v.replaceAll("_"," ")}</option>`).join("");
+const opts = (values, sel, labels) => values.map(v => `<option value="${v}"${v===sel?" selected":""}>${labels?.[v] ?? v.replaceAll("_"," ").toLowerCase().replace(/^./,c=>c.toUpperCase())}</option>`).join("");
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const newId = () => crypto.randomUUID();
+const isVideo = name => /\.(mp4|mov|m4v)$/i.test(name || "");
+const usesFiles = ad => ["creative","partnership_new"].includes(ad.type);
 
 async function api(path, body) {
   const res = await fetch(path, body ? {method:"POST",headers:{"X-Launcher":"1","Content-Type":"application/json"},body:JSON.stringify(body)} : {});
@@ -172,51 +262,140 @@ async function upload(file) {
   if (res.status === 401) location.href = "/login";
   const data = await res.json();
   if (!res.ok) throw new Error(data.error);
-  const entry = {file_id:data.file_id, file_name:file.name};
-  library[file.name.toLowerCase()] = entry;
-  return entry;
+  previews[data.file_id] = URL.createObjectURL(file);
+  return {file_id:data.file_id, file_name:file.name};
 }
 
-const typeFor = name => /\.(mp4|mov|m4v)$/i.test(name) ? "video" : "image";
+// ---- Size detection and grouping ----
+async function dimensions(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    if (isVideo(file.name)) {
+      const v = document.createElement("video"); v.preload = "metadata"; v.muted = true; v.src = url;
+      await new Promise(r => { v.onloadedmetadata = r; v.onerror = r; setTimeout(r, 5000); });
+      return [v.videoWidth, v.videoHeight];
+    }
+    const img = new Image(); img.src = url; await img.decode();
+    return [img.naturalWidth, img.naturalHeight];
+  } catch { return [0, 0]; } finally { URL.revokeObjectURL(url); }
+}
+function slotFor(name, w, h) {
+  const n = name.toLowerCase(), story = /stor(y|ies)/.test(n), reel = /reels?/.test(n);
+  const vertical = () => story ? "story" : reel ? "reel" : "vertical";
+  if (w && h) {
+    const r = w / h, near = (x, t) => Math.abs(x - t) < t * 0.04;
+    if (near(r, 1)) return "square";
+    if (near(r, 0.8)) return "feed";
+    if (near(r, 9/16)) return vertical();
+    if (near(r, 1.91)) return "landscape";
+  }
+  if (/1x1|1080x1080|square/.test(n)) return "square";
+  if (/4x5|1080x1350|feed/.test(n)) return "feed";
+  if (/9x16|1080x1920|story|stories|reel/.test(n)) return vertical();
+  if (/1200x628|1\.91|191|landscape/.test(n)) return "landscape";
+  return "";
+}
+const SIZE_WORDS = /^(\d{2,4}x\d{2,4}|1x1|4x5|9x16|16x9|191|1\.91|square|feed|portrait|story|stories|reels?|landscape|vertical|static|video|final|v\d+)$/i;
+function baseName(name) {
+  const words = name.replace(/\.[^.]+$/, "").split(/[_\-\s.]+/).filter(w => w && !SIZE_WORDS.test(w));
+  return words.join(" ") || name.replace(/\.[^.]+$/, "");
+}
+const holder = (ad, slot) => ad.assets.find(a => a.slot === slot || (a.slot === "vertical" && (slot === "reel" || slot === "story")));
+// Puts a file into an ad's size slot; a shared 9:16 file gives up the half that is now taken.
+function place(ad, asset) {
+  let s = asset.slot;
+  const has = x => ad.assets.find(a => a.slot === x);
+  if (s === "vertical") {
+    if (has("reel") && has("story")) s = "";
+    else if (has("reel")) s = "story";
+    else if (has("story")) s = "reel";
+    else if (has("vertical")) { has("vertical").slot = "reel"; s = "story"; }
+  } else if (s === "reel" || s === "story") {
+    if (has("vertical")) has("vertical").slot = s === "reel" ? "story" : "reel";
+    else if (has(s)) s = "";
+  } else if (s && has(s)) s = "";
+  asset.slot = s;
+  ad.assets.push(asset);
+}
 
 async function addFiles(files) {
+  showMessage("info", `Uploading ${files.length} file${files.length > 1 ? "s" : ""}…`);
+  let failed = [];
   for (const file of files) {
-    $("out").textContent = `Uploading ${file.name}…`;
     try {
-      const entry = await upload(file);
-      const waiting = ads.find(a => !a.file_id && a.file?.toLowerCase() === file.name.toLowerCase());
-      if (waiting) Object.assign(waiting, entry);
-      else ads.push({id:newId(), type:typeFor(file.name), name:file.name.replace(/\.[^.]+$/,""), ...entry});
-    } catch (e) { $("out").innerHTML = `<p class="bad">${esc(file.name)}: ${esc(e.message)}</p>`; return; }
+      const [[w, h], entry] = await Promise.all([dimensions(file), upload(file)]);
+      const asset = {...entry, slot: slotFor(file.name, w, h), size: w ? `${w}×${h}` : ""};
+      library[file.name.toLowerCase()] = asset;
+      // A CSV row may already be waiting for this file.
+      const waiting = ads.flatMap(a => (a.assets || []).map(x => [a, x])).find(([, x]) => !x.file_id && x.file_name.toLowerCase() === file.name.toLowerCase());
+      if (waiting) { Object.assign(waiting[1], entry, {size: asset.size}); continue; }
+      const base = baseName(file.name), kind = isVideo(file.name);
+      let ad = ads.find(a => usesFiles(a) && a.group === base && a.video === kind);
+      if (!ad) {
+        ad = {id:newId(), type:"creative", group:base, video:kind, name:`${base} - ${kind ? "Video" : "Static"}`, assets:[]};
+        ads.push(ad);
+      }
+      place(ad, asset);
+    } catch (e) { failed.push(`${file.name}: ${e.message}`); }
     render();
   }
-  $("out").textContent = "";
+  failed.length ? showMessage("bad", "Some files didn't upload", failed) : hideMessage();
 }
 
+// ---- Rendering ----
+function frame(slot, asset) {
+  const max = 74, s = SLOTS.find(x => x.id === slot), scale = max / Math.max(s.w, s.h);
+  const style = `width:${Math.round(s.w*scale)}px;height:${Math.round(s.h*scale)}px`;
+  const src = asset && previews[asset.file_id];
+  const inner = !asset ? "+" : !asset.file_id ? "…" : !src ? (isVideo(asset.file_name) ? "▶" : "🖼")
+    : isVideo(asset.file_name) ? `<video src="${src}" muted playsinline></video>` : `<img src="${src}" alt="">`;
+  return `<div class="frame" style="${style}">${inner}</div>`;
+}
+function slotTile(ad, i, s) {
+  const a = holder(ad, s.id);
+  if (!a) return `<div class="slot" data-pick="${i}" data-slot="${s.id}" title="Add a ${s.label} file">
+    <div><b>${s.label}</b><small>${s.where}</small></div>${frame(s.id)}<small>Click to add</small></div>`;
+  const shared = a.slot === "vertical";
+  return `<div class="slot filled"><button class="link x" data-unslot="${i}" data-slot="${s.id}" title="Remove">✕</button>
+    <div><b>${s.label}</b><small>${s.where}</small></div>${frame(s.id, a)}
+    <small class="fname" title="${esc(a.file_name)}">${a.file_id ? esc(a.file_name) : "Waiting for " + esc(a.file_name)}</small>
+    ${shared ? `<small>Used for Reels and Stories</small>` : a.size ? `<small>${esc(a.size)}</small>` : ""}</div>`;
+}
 function render() {
-  const input = (ad,key,label,extra="") => `<label>${label}<input data-k="${key}" value="${esc(ad[key])}" ${extra}></label>`;
-  $("ads").innerHTML = ads.map((ad,i) => {
-    const needsFile = ["image","video","partnership_new"].includes(ad.type);
-    const boosted = ["partnership_code","partnership_post"].includes(ad.type);
+  const input = (ad, key, label, ph = "Uses shared text") => `<label>${label}<input data-k="${key}" value="${esc(ad[key])}" placeholder="${ph}"></label>`;
+  $("ads").innerHTML = ads.map((ad, i) => {
+    const files = usesFiles(ad), loose = files ? ad.assets.filter(a => !a.slot) : [];
+    const sizes = files ? ad.assets.filter(a => a.slot).length : 0;
     return `<div class="ad" data-i="${i}">
-    <div class="adhead"><b>Ad ${i+1}</b><span class="muted">${esc(ad.file_name || (needsFile ? (ad.file ? "Waiting for " + ad.file : "No file yet") : ""))}</span><button data-remove="${i}">Remove</button></div>
-    <div class="grid">
-    ${input(ad,"name","Ad name")}
-    <label>Type<select data-k="type">${opts(Object.keys(TYPES),ad.type,TYPES)}</select></label>
-    ${needsFile ? `<label>Creative file<input type="file" data-file="file" accept=".jpg,.jpeg,.png,.mp4,.mov,.m4v"></label>` : ""}
-    ${needsFile && typeFor(ad.file_name||"")==="video" ? `<label>Thumbnail (optional) ${esc(ad.thumb_name)}<input type="file" data-file="thumb" accept=".jpg,.jpeg,.png"></label>` : ""}
-    ${ad.type==="partnership_code" ? input(ad,"ad_code","Partnership ad code") : ""}
-    ${ad.type==="partnership_post" ? input(ad,"ig_media_id","Instagram media ID") : ""}
-    ${ad.type==="partnership_new" ? input(ad,"creator_username","Creator's Instagram username") : ""}
-    ${boosted ? "" : input(ad,"primary_text","Primary text") + input(ad,"headline","Headline") + input(ad,"description","Description")}
-    ${input(ad,"url","Website URL",'placeholder="default"')}
-    <label>Button<select data-k="cta"><option value="">Default</option>${opts(CTAS,ad.cta)}</select></label>
-    ${input(ad,"url_tags","URL tags",'placeholder="default"')}
-    ${input(ad,"app_link","App deep link",'placeholder="default"')}
-    </div></div>`;
-  }).join("");
+      <div class="adhead"><span class="num">#${i+1}</span>
+        <input data-k="name" value="${esc(ad.name)}" placeholder="Ad name">
+        <select data-k="type">${opts(Object.keys(TYPES), ad.type, TYPES)}</select>
+        <button class="link" data-remove="${i}" title="Remove this ad">Remove</button></div>
+      ${files ? `<div class="slots">${SLOTS.map(s => slotTile(ad, i, s)).join("")}</div>
+        ${loose.length ? `<div class="unsorted">Pick a size for: ${loose.map(a => `<label style="display:inline-block;margin:4px 10px 0 0">${esc(a.file_name)}
+          <select data-loose="${esc(a.file_id || a.file_name)}" style="width:auto;display:inline-block">${'<option value="">Choose…</option>' + opts(Object.keys(SLOT_NAMES), "", SLOT_NAMES)}<option value="remove">Remove file</option></select></label>`).join("")}</div>` : ""}
+        <p class="hint" style="margin:-4px 0 12px">${sizes > 1 ? `${sizes} sizes: each shows in its own placements.` : sizes === 1 ? "One size: Meta crops it for other placements. Add more sizes for a better fit." : "Add at least one size."}</p>` : ""}
+      <div class="grid">
+        ${ad.type === "partnership_code" ? input(ad, "ad_code", "Partnership ad code", "Code the creator sent you") : ""}
+        ${ad.type === "partnership_post" ? input(ad, "ig_media_id", "Instagram media ID", "Numbers only") : ""}
+        ${ad.type === "partnership_new" ? input(ad, "creator_username", "Creator's Instagram username", "@creator") : ""}
+        ${files ? `<label style="grid-column:1/-1">Primary text<textarea data-k="primary_text" rows="2" placeholder="Uses shared text">${esc(ad.primary_text)}</textarea></label>`
+          + input(ad, "headline", "Headline") + input(ad, "description", "Description") : ""}
+        ${input(ad, "url", "Website URL", "Uses shared link")}
+        <label>Button<select data-k="cta"><option value="">Shared button</option>${opts(CTAS, ad.cta)}</select></label>
+      </div>
+      ${files && ad.assets.length === 1 && isVideo(ad.assets[0].file_name) ? `<div class="row"><label>Custom thumbnail (optional) ${esc(ad.thumb_name)}<input type="file" data-thumb="${i}" accept=".jpg,.jpeg,.png"></label></div>` : ""}
+    </div>`;
+  }).join("") || `<p class="hint" style="margin-top:14px">No ads yet.</p>`;
+  updateSummary();
 }
 
+function updateSummary() {
+  const n = ads.length, files = ads.reduce((t, a) => t + (a.assets?.length || 0), 0);
+  $("summary").textContent = n ? `${n} ad${n > 1 ? "s" : ""}${files ? ` · ${files} file${files > 1 ? "s" : ""}` : ""}${mode() === "existing" ? ` · ${chosen.size} ad set${chosen.size === 1 ? "" : "s"}` : ""}` : "";
+}
+
+// ---- Ad card events ----
 $("ads").addEventListener("input", e => {
   const box = e.target.closest(".ad"), k = e.target.dataset.k;
   if (box && k) ads[box.dataset.i][k] = e.target.value;
@@ -224,24 +403,48 @@ $("ads").addEventListener("input", e => {
 $("ads").addEventListener("change", async e => {
   const box = e.target.closest(".ad"); if (!box) return;
   const ad = ads[box.dataset.i];
-  if (e.target.dataset.k === "type") return render();
-  const slot = e.target.dataset.file, file = e.target.files?.[0];
-  if (!slot || !file) return;
+  if (e.target.dataset.k === "type") { ad.assets ||= []; return render(); }
+  if (e.target.dataset.loose !== undefined) {
+    const key = e.target.dataset.loose, a = ad.assets.find(x => (x.file_id || x.file_name) === key);
+    ad.assets = ad.assets.filter(x => x !== a);
+    if (e.target.value !== "remove") place(ad, {...a, slot: e.target.value});
+    return render();
+  }
+  if (e.target.dataset.thumb !== undefined && e.target.files[0]) {
+    try { const t = await upload(e.target.files[0]); Object.assign(ad, {thumb_id:t.file_id, thumb_name:t.file_name}); }
+    catch (err) { showMessage("bad", err.message); }
+    render();
+  }
+});
+$("ads").addEventListener("click", e => {
+  const pick = e.target.closest("[data-pick]");
+  if (pick) { targetAd = ads[pick.dataset.pick]; targetSlot = pick.dataset.slot; $("slotFile").click(); return; }
+  const un = e.target.closest("[data-unslot]");
+  if (un) {
+    const ad = ads[un.dataset.unslot], slot = un.dataset.slot, a = holder(ad, slot);
+    if (a.slot === "vertical") a.slot = slot === "reel" ? "story" : "reel";
+    else ad.assets = ad.assets.filter(x => x !== a);
+    render();
+  }
+});
+$("slotFile").onchange = async e => {
+  const file = e.target.files[0]; e.target.value = ""; if (!file || !targetAd) return;
   try {
-    const entry = await upload(file);
-    if (slot === "thumb") Object.assign(ad, {thumb_id:entry.file_id, thumb_name:entry.file_name});
-    else {
-      Object.assign(ad, entry);
-      if (ad.type !== "partnership_new") ad.type = typeFor(file.name);
-    }
-  } catch (err) { $("out").innerHTML = `<p class="bad">${esc(err.message)}</p>`; }
+    showMessage("info", `Uploading ${file.name}…`);
+    const [[w, h], entry] = await Promise.all([dimensions(file), upload(file)]);
+    const want = SLOTS.find(s => s.id === targetSlot), r = w / h;
+    place(targetAd, {...entry, slot: targetSlot, size: w ? `${w}×${h}` : ""});
+    hideMessage();
+    if (w && Math.abs(r - want.w / want.h) > (want.w / want.h) * 0.04)
+      showMessage("info", `${file.name} is ${w}×${h}, which isn't ${want.label}. Meta may crop it.`);
+  } catch (err) { showMessage("bad", err.message); }
   render();
-});
+};
 document.addEventListener("click", e => {
-  if (e.target.dataset.add) { ads.push({id:newId(), type:e.target.dataset.add, name:""}); render(); }
-  if (e.target.dataset.remove) { ads.splice(+e.target.dataset.remove,1); render(); }
+  if (e.target.dataset.add) { ads.push({id:newId(), type:e.target.dataset.add, name:"", assets:[]}); render(); }
+  if (e.target.dataset.remove) { ads.splice(+e.target.dataset.remove, 1); render(); }
 });
-
+$("drop").onclick = () => $("files").click();
 $("files").onchange = e => { addFiles([...e.target.files]); e.target.value = ""; };
 ["dragover","dragleave","drop"].forEach(type => $("drop").addEventListener(type, e => {
   e.preventDefault();
@@ -249,6 +452,7 @@ $("files").onchange = e => { addFiles([...e.target.files]); e.target.value = "";
   if (type === "drop") addFiles([...e.dataTransfer.files]);
 }));
 
+// ---- CSV ----
 function parseCsv(text) {
   const rows = [[]]; let cell = "", quoted = false;
   for (let i = 0; i < text.length; i++) {
@@ -264,32 +468,34 @@ function parseCsv(text) {
 }
 $("csv").onchange = async e => {
   const file = e.target.files[0]; if (!file) return;
-  const [head, ...rows] = parseCsv((await file.text()).replace(/^﻿/,""));
+  const [head, ...rows] = parseCsv((await file.text()).replace(/^﻿/, ""));
   for (const row of rows) {
-    const rec = Object.fromEntries(head.map((h,i) => [h.trim().toLowerCase(), (row[i] ?? "").trim()]));
-    const ad = {id:newId()};
+    const rec = Object.fromEntries(head.map((h, i) => [h.trim().toLowerCase(), (row[i] ?? "").trim()]));
+    const ad = {id:newId(), assets:[]};
     FIELDS.forEach(f => { if (rec[f]) ad[f] = rec[f]; });
-    ad.type = TYPES[ad.type] ? ad.type : typeFor(ad.file || "");
-    ad.name ||= (ad.file || "Ad").replace(/\.[^.]+$/,"");
-    const known = library[(ad.file || "").toLowerCase()];
-    if (known) {
-      Object.assign(ad, known);
-      // Drop the blank ad that was auto-made when this file was added.
-      ads = ads.filter(a => !(a.file_id === known.file_id && !a.file));
+    ad.type = ["image","video",""].includes(ad.type || "") ? "creative" : TYPES[ad.type] ? ad.type : "creative";
+    for (const [col, slot] of Object.entries(CSV_SLOTS)) {
+      const name = rec[col]; if (!name) continue;
+      const known = library[name.toLowerCase()];
+      // Files already dropped in: take them out of the ad they were grouped into.
+      if (known) ads.forEach(a => { if (a.assets) a.assets = a.assets.filter(x => x.file_id !== known.file_id); });
+      place(ad, {file_id: known?.file_id || null, file_name: name, size: known?.size || "", slot: slot || known?.slot || slotFor(name)});
     }
+    ad.name ||= ad.assets[0] ? baseName(ad.assets[0].file_name) : "Ad";
     ads.push(ad);
   }
+  ads = ads.filter(a => !usesFiles(a) || a.assets.length || a.group === undefined);
   e.target.value = ""; render();
 };
-$("tpl").href = URL.createObjectURL(new Blob([FIELDS.join(",") + "\n" +
-  'Diwali static,image,offer.jpg,"Big offer, today only",Order now,,https://example.com,ORDER_NOW,,,,,\n' +
-  "Creator reel,partnership_code,,,,,https://example.com,SHOP_NOW,,,PASTE_CODE,,\n"], {type:"text/csv"}));
+$("tpl").href = URL.createObjectURL(new Blob([["name","type",...Object.keys(CSV_SLOTS).filter(Boolean),...FIELDS.slice(2)].join(",") + "\n" +
+  'Diwali static,creative,diwali_1x1.jpg,diwali_4x5.jpg,diwali_reel.jpg,diwali_story.jpg,diwali_1200x628.jpg,"Big offer, today only",Order now,,https://example.com,ORDER_NOW,,,,,\n' +
+  "Creator reel,partnership_code,,,,,,,,,https://example.com,SHOP_NOW,,,PASTE_CODE,,\n"], {type:"text/csv"}));
 
+// ---- Account, campaign and ad set pickers ----
 const mode = () => document.querySelector("[name=mode]:checked").value;
 const chosen = new Map(); // ad set id -> "campaign / ad set"
-let campaigns = [];
+let campaigns = [], accountList = [], apps = null;
 
-let accountList = [];
 function pickAccount() {
   // Campaigns, ad sets and apps all belong to one account, so forget the old ones.
   const account = accountList.find(a => a.id === $("account").value);
@@ -304,20 +510,18 @@ $("account").onchange = pickAccount;
 
 function syncObjective() {
   const o = $("c_objective").value;
-  $("a_optimization_goal").innerHTML = opts(GOALS[o]);
+  $("a_optimization_goal").innerHTML = opts(GOALS[o], undefined, GOAL_NAMES);
   $("a_event").innerHTML = opts(EVENTS[o] || []);
   document.querySelectorAll(".app-only").forEach(el => el.hidden = o !== "OUTCOME_APP_PROMOTION");
   document.querySelectorAll(".px").forEach(el => el.hidden = !["OUTCOME_SALES","OUTCOME_LEADS"].includes(o));
   syncEvent();
 }
 function syncEvent() {
-  const o = $("c_objective").value;
-  document.querySelectorAll(".ev").forEach(el => el.hidden = !EVENTS[o] || $("a_optimization_goal").value === "APP_INSTALLS");
+  document.querySelectorAll(".ev").forEach(el => el.hidden = !EVENTS[$("c_objective").value] || $("a_optimization_goal").value === "APP_INSTALLS");
 }
 $("c_objective").onchange = () => { syncObjective(); loadApps(); };
 $("a_optimization_goal").onchange = syncEvent;
 
-let apps = null;
 async function loadApps() {
   if (!$("account").value || apps || $("c_objective").value !== "OUTCOME_APP_PROMOTION") return;
   try {
@@ -335,9 +539,9 @@ $("appPick").onchange = e => {
 
 function listCampaigns() {
   const q = $("campaignFind").value.toLowerCase();
-  $("campaignPick").innerHTML = '<option value="">Choose a campaign</option>' + campaigns
-    .filter(c => c.name.toLowerCase().includes(q))
-    .map(c => `<option value="${esc(c.id)}">${esc(c.name)} (${esc(c.effective_status)})</option>`).join("");
+  const shown = campaigns.filter(c => c.name.toLowerCase().includes(q));
+  $("campaignPick").innerHTML = `<option value="">${campaigns.length ? `Choose a campaign (${shown.length})` : "Choose an ad account first"}</option>` + shown
+    .map(c => `<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.effective_status.toLowerCase())}</option>`).join("");
 }
 $("campaignFind").oninput = listCampaigns;
 
@@ -345,7 +549,9 @@ async function syncMode() {
   const existing = mode() === "existing";
   document.querySelectorAll(".existing-only").forEach(el => el.hidden = !existing);
   document.querySelectorAll(".new-only").forEach(el => el.hidden = existing);
+  $("adsStep").textContent = existing ? "3" : "4"; $("textStep").textContent = existing ? "4" : "5";
   if (!runId) $("launch").textContent = existing ? "Add paused ads" : "Create paused campaign";
+  updateSummary();
   if (existing && $("account").value && !campaigns.length) {
     try {
       const account = $("account").value;
@@ -353,7 +559,7 @@ async function syncMode() {
       if ($("account").value !== account) return;
       if (!r.data) throw new Error(r.error || "Could not list campaigns");
       campaigns = r.data; listCampaigns();
-    } catch (e) { $("adsetList").innerHTML = errorList([e.message]); }
+    } catch (e) { $("adsetList").innerHTML = `<div class="notice bad">${esc(e.message)}</div>`; }
   }
 }
 document.querySelectorAll("[name=mode]").forEach(el => el.onchange = syncMode);
@@ -361,17 +567,18 @@ document.querySelectorAll("[name=mode]").forEach(el => el.onchange = syncMode);
 $("campaignPick").onchange = async e => {
   const id = e.target.value;
   if (!id) { $("adsetList").innerHTML = ""; return; }
-  $("adsetList").textContent = "Loading ad sets…";
-  const r = await api("/api/adsets?campaign_id=" + id);
+  $("adsetList").innerHTML = '<p class="hint" style="margin-top:12px">Loading ad sets…</p>';
+  const r = await api("/api/adsets?campaign_id=" + id).catch(err => ({error: err.message}));
   if (e.target.value !== id) return; // another campaign was picked meanwhile
-  if (!r.data) { $("adsetList").innerHTML = errorList([r.error]); return; }
+  if (!r.data) { $("adsetList").innerHTML = `<div class="notice bad">${esc(r.error)}</div>`; return; }
   const campaign = campaigns.find(c => c.id === id).name;
-  $("adsetList").innerHTML = r.data.length ? r.data.map(a =>
-    `<label><input type="checkbox" data-adset="${esc(a.id)}" data-label="${esc(campaign + " / " + a.name)}"${chosen.has(a.id) ? " checked" : ""}> ${esc(a.name)} (${esc(a.effective_status)})</label>`).join("")
-    : '<p class="muted">This campaign has no ad sets.</p>';
+  $("adsetList").innerHTML = r.data.length ? `<div class="adsets">${r.data.map(a =>
+    `<label class="check"><input type="checkbox" data-adset="${esc(a.id)}" data-label="${esc(campaign + " / " + a.name)}"${chosen.has(a.id) ? " checked" : ""}> ${esc(a.name)} <span class="muted">· ${esc(a.effective_status.toLowerCase())}</span></label>`).join("")}</div>`
+    : '<p class="hint" style="margin-top:12px">This campaign has no ad sets.</p>';
 };
 function showChosen() {
-  $("chosen").innerHTML = [...chosen].map(([id,label]) => `<button data-unpick="${esc(id)}">${esc(label)} ✕</button>`).join("");
+  $("chosen").innerHTML = [...chosen].map(([id, label]) => `<button class="tag" data-unpick="${esc(id)}">${esc(label)} ✕</button>`).join("");
+  updateSummary();
 }
 $("adsetList").onchange = e => {
   const id = e.target.dataset.adset;
@@ -385,40 +592,61 @@ $("chosen").onclick = e => {
   showChosen();
 };
 
+// ---- Check, launch, activate ----
 function spec() {
   const read = prefix => Object.fromEntries([...document.querySelectorAll(`[id^=${prefix}_]`)].map(el => [el.id.slice(2), el.type === "checkbox" ? el.checked : el.value]));
   const adset = read("a"), defaults = read("d");
   adset.countries = adset.countries.split(",").map(s => s.trim()).filter(Boolean);
   // Send times with this computer's UTC offset, since a hosted server runs on UTC.
   for (const k of ["start_time","end_time"]) if (adset[k]) {
-    const mins = -new Date(adset[k]).getTimezoneOffset(), two = n => String(Math.floor(n)).padStart(2,"0");
+    const mins = -new Date(adset[k]).getTimezoneOffset(), two = n => String(Math.floor(n)).padStart(2, "0");
     adset[k] += (mins < 0 ? "-" : "+") + two(Math.abs(mins)/60) + ":" + two(Math.abs(mins)%60);
   }
   return {account_id:$("account").value, mode:mode(), adset_ids:[...chosen.keys()], campaign:read("c"), adset, ads: ads.map(ad => {
-    const merged = {...ad};
-    for (const [k,v] of Object.entries(defaults)) merged[k] ||= v;
+    const merged = {...ad, assets: usesFiles(ad) ? (ad.assets || []).filter(a => a.slot) : []};
+    for (const [k, v] of Object.entries(defaults)) merged[k] ||= v;
     return merged;
   })};
 }
+function localProblems() {
+  const p = [];
+  if (!$("account").value) p.push("Choose an ad account at the top");
+  ads.forEach((ad, i) => (ad.assets || []).forEach(a => {
+    if (usesFiles(ad) && !a.file_id) p.push(`Ad #${i+1}: drop in ${a.file_name}, which the CSV lists`);
+    if (usesFiles(ad) && a.file_id && !a.slot) p.push(`Ad #${i+1}: pick a size for ${a.file_name}`);
+  }));
+  return p;
+}
 
-const errorList = errors => `<ul class="bad">${errors.map(e => `<li>${esc(e)}</li>`).join("")}</ul>`;
+function showMessage(kind, text, list) {
+  $("resultCard").hidden = false;
+  $("out").innerHTML = `<div class="notice ${kind}">${esc(text)}${list?.length ? `<ul>${list.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`;
+}
+function hideMessage() { if (!runId) $("resultCard").hidden = true; }
 
 $("preview").onclick = async () => {
+  const local = localProblems();
+  if (local.length) return showMessage("bad", "Fix these first:", local);
   try {
     const r = await api("/api/preview", {spec:spec()});
-    $("out").innerHTML = r.errors ? errorList(r.errors) :
-      `<p class="ok">Looks complete: ${r.calls.length} API calls would be made. Meta still checks everything at launch.</p><pre>${esc(JSON.stringify(r.calls,null,2))}</pre>`;
-  } catch (e) { $("out").innerHTML = errorList([e.message]); }
+    if (r.errors) return showMessage("bad", "Fix these first:", r.errors);
+    const count = what => r.calls.filter(c => c.endpoint.endsWith("/" + what)).length;
+    const lines = ads.map(ad => `${ad.name || "Unnamed ad"}: ${usesFiles(ad) ? ad.assets.filter(a => a.slot).map(a => SLOT_NAMES[a.slot]).join(", ") : TYPES[ad.type]}`);
+    showMessage("ok", `Everything looks complete. This will create ${[count("campaigns") && "1 campaign", count("adsets") && `${count("adsets")} ad set(s)`, `${count("ads")} ad(s)`].filter(Boolean).join(", ")}, all paused, and upload ${count("adimages") + count("advideos")} file(s). Meta still reviews everything when you create it.`, lines);
+    $("out").insertAdjacentHTML("beforeend", `<details class="more"><summary>Show technical details</summary><pre>${esc(JSON.stringify(r.calls, null, 2))}</pre></details>`);
+  } catch (e) { showMessage("bad", e.message); }
 };
 
 function showRun(state) {
   const rows = Object.values(state.ads || {});
   const done = rows.filter(r => r.ad_id).length, failed = rows.filter(r => r.step === "failed").length;
   const running = state.status === "running";
-  $("out").innerHTML = `<p><b>${running ? "Creating…" : state.activated ? "Activated. Meta will review the ads before they deliver." : state.status === "stopped" ? "Stopped" : "Finished"}</b> ${done} of ${state.total ?? "?"} ads created${failed ? `, ${failed} failed` : ""}.</p>`
-    + (state.error ? errorList([state.error]) : "")
-    + `<ul>${rows.map(r => `<li class="${r.ad_id ? "ok" : r.error ? "bad" : "muted"}">${esc(r.name)}: ${esc(r.error || (r.ad_id ? "created, ad ID " + r.ad_id : r.step))}</li>`).join("")}</ul>`
-    + (state.campaign_id ? `<p class="muted">Campaign ID ${esc(state.campaign_id)}. Review it in Ads Manager before activating.</p>` : "");
+  const title = running ? "Creating your ads…" : state.activated ? "Activated. Meta reviews the ads before they start delivering."
+    : state.status === "stopped" ? "Stopped" : failed ? "Finished with some problems" : "Done. Your ads are created and paused.";
+  $("resultCard").hidden = false;
+  $("out").innerHTML = `<div class="notice ${state.error || failed ? "bad" : running ? "info" : "ok"}"><b>${title}</b><br>${done} of ${state.total ?? "?"} ads created${failed ? `, ${failed} failed. Fix them and press Retry` : ""}.${state.error ? `<br>${esc(state.error)}` : ""}</div>`
+    + `<ul class="results">${rows.map(r => `<li><span class="chip ${r.ad_id ? "ok" : r.error ? "bad" : ""}">${r.ad_id ? "Created" : r.error ? "Failed" : esc(r.step)}</span><span><b>${esc(r.name)}</b><br><span class="${r.error ? "bad" : "muted"}">${esc(r.error || (r.ad_id ? "Ad ID " + r.ad_id : "Working…"))}</span></span></li>`).join("")}</ul>`
+    + (state.campaign_id ? `<p class="hint" style="margin-top:12px">Campaign ID ${esc(state.campaign_id)}. Check it in Ads Manager before activating.</p>` : "");
   activated = !!state.activated;
   $("launch").disabled = running || activated;
   if (state.account_id && accountList.length && $("account").value !== state.account_id) {
@@ -428,7 +656,7 @@ function showRun(state) {
   const existing = state.mode === "existing";
   document.querySelector(`[name=mode][value=${existing ? "existing" : "new"}]`).checked = true;
   syncMode();
-  $("launch").textContent = state.campaign_id || existing ? "Retry failed or add new ads" : "Create paused campaign";
+  $("launch").textContent = failed || running ? "Retry failed ads" : "Add more ads";
   $("activate").hidden = running || activated || !done;
   $("reset").hidden = running;
 }
@@ -442,12 +670,14 @@ async function poll() {
 }
 
 $("launch").onclick = async () => {
+  const local = localProblems();
+  if (local.length) return showMessage("bad", "Fix these first:", local);
   $("launch").disabled = true;
   try {
     const r = await api("/api/launch", {spec:spec(), run_id:runId});
-    if (r.errors) { $("out").innerHTML = errorList(r.errors); $("launch").disabled = false; return; }
+    if (r.errors) { showMessage("bad", "Fix these first:", r.errors); $("launch").disabled = false; return; }
     runId = r.run_id; localStorage.runId = runId; poll();
-  } catch (e) { $("out").innerHTML = errorList([e.message]); $("launch").disabled = false; }
+  } catch (e) { showMessage("bad", e.message); $("launch").disabled = false; }
 };
 
 $("activate").onclick = async () => {
@@ -458,34 +688,33 @@ $("activate").onclick = async () => {
   if (!confirm(`Ad account: ${$("account").selectedOptions[0].text}\n\n${question}`)) return;
   $("activate").disabled = true;
   try { showRun(await api("/api/activate", {run_id:runId})); }
-  catch (e) { $("out").insertAdjacentHTML("beforeend", errorList([e.message])); }
+  catch (e) { $("out").insertAdjacentHTML("beforeend", `<div class="notice bad">${esc(e.message)}</div>`); }
   $("activate").disabled = false;
 };
 
 $("reset").onclick = () => { localStorage.removeItem("runId"); location.reload(); };
 
-$("d_cta").innerHTML = '<option value="">Auto (Install for apps, else Learn more)</option>' + opts(CTAS);
-syncObjective();
+// ---- Start ----
+$("d_cta").innerHTML = '<option value="">Automatic (Install for apps, else Learn more)</option>' + opts(CTAS);
+syncObjective(); render();
 $("settingsForm").onsubmit = async e => {
   e.preventDefault();
-  try {
-    await api("/api/settings", Object.fromEntries(new FormData(e.target)));
-    location.reload();
-  } catch (err) { $("conn").className = "bad"; $("conn").textContent = err.message; }
+  try { await api("/api/settings", Object.fromEntries(new FormData(e.target))); location.reload(); }
+  catch (err) { $("conn").className = "pill bad"; $("conn").textContent = err.message; }
 };
 api("/api/status").then(s => {
-  $("settings").hidden = !!s.hosted;
-  if (!s.connected) document.querySelector("#settings details").open = true;
-  $("conn").className = s.connected ? "ok" : "bad";
-  $("conn").textContent = s.connected ? "Connected to Meta" : "Not connected. " + s.message;
+  $("settings").hidden = !!s.hosted || s.connected;
+  $("conn").className = "pill " + (s.connected ? "ok" : "bad");
+  $("conn").textContent = s.connected ? "Connected to Meta" : "Not connected";
+  if (!s.connected) showMessage("bad", s.message || "Not connected to Meta");
   accountList = s.accounts || [];
   $("account").insertAdjacentHTML("beforeend", accountList.map(a => a.error
     ? `<option value="${esc(a.id)}" disabled>${esc(a.id)} (no access)</option>`
-    : `<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.id)})</option>`).join(""));
+    : `<option value="${esc(a.id)}">${esc(a.name)} · ${esc(a.id)}</option>`).join(""));
   const last = accountList.find(a => a.id === localStorage.account && !a.error);
   if (last) { $("account").value = last.id; pickAccount(); }
-  accountList.filter(a => a.error && s.connected).forEach(a =>
-    $("conn").textContent += `. Account ${a.id}: ${a.error}`);
+  const broken = accountList.filter(a => a.error && s.connected);
+  if (broken.length) showMessage("bad", "Some ad accounts can't be reached:", broken.map(a => `${a.id}: ${a.error}`));
   if (localStorage.runId) { runId = localStorage.runId; poll(); }
 });
 </script>

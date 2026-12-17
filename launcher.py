@@ -21,9 +21,41 @@ OBJECTIVES = {
 }
 APP_OBJECTIVES = {"OUTCOME_APP_PROMOTION", "APP_INSTALLS"}  # second one: older campaigns
 
-AD_TYPES = {"image", "video", "partnership_code", "partnership_post", "partnership_new"}
+# "image" and "video" are older names for "creative", still accepted from CSV files.
+AD_TYPES = {"creative", "image", "video", "partnership_code", "partnership_post",
+            "partnership_new"}
+FILE_TYPES = {"creative", "image", "video", "partnership_new"}
 VIDEO_EXT = {".mp4", ".mov", ".m4v"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png"}
+
+# Size slot -> the placements its file is shown in. "square" (1:1) is the fallback for every
+# placement no other file covers, so it has no list of its own.
+PLACEMENTS = {
+    "feed": {"publisher_platforms": ["facebook", "instagram"],
+             "facebook_positions": ["feed", "marketplace", "video_feeds"],
+             "instagram_positions": ["stream", "explore", "explore_home", "profile_feed"]},
+    "reel": {"publisher_platforms": ["facebook", "instagram"],
+             "facebook_positions": ["facebook_reels"], "instagram_positions": ["reels"]},
+    "story": {"publisher_platforms": ["facebook", "instagram"],
+              "facebook_positions": ["story"], "instagram_positions": ["story"]},
+    "landscape": {"publisher_platforms": ["facebook", "audience_network"],
+                  "facebook_positions": ["right_hand_column", "search"],
+                  "audience_network_positions": ["classic"]},
+}
+SLOTS = {"square", "feed", "reel", "story", "vertical", "landscape"}  # vertical = reel + story
+
+
+def slots_of(asset):
+    return ["reel", "story"] if asset.get("slot") == "vertical" else [asset.get("slot")]
+
+
+def ad_assets(ad):
+    """The files of an ad. Older single-file ads count as one 1:1 file."""
+    if ad.get("assets"):
+        return ad["assets"]
+    if ad.get("file_id"):
+        return [{"file_id": ad["file_id"], "file_name": ad.get("file_name"), "slot": "square"}]
+    return []
 
 
 def _ext(name):
@@ -120,11 +152,8 @@ def _validate_ads(ads, cfg, needs_url):
             continue
         if needs_url and not str(ad.get("url", "")).startswith("https://"):
             errors.append(f"{label}: website URL must start with https://")
-        ext = _ext(ad.get("file_name"))
-        allowed = {"image": IMAGE_EXT, "video": VIDEO_EXT,
-                   "partnership_new": IMAGE_EXT | VIDEO_EXT}.get(kind)
-        if allowed and (not ad.get("file_id") or ext not in allowed):
-            errors.append(f"{label}: attach a {' / '.join(sorted(allowed))} file")
+        if kind in FILE_TYPES:
+            errors += [f"{label}: {e}" for e in _asset_problems(ad_assets(ad))]
         if kind == "partnership_code" and not ad.get("ad_code", "").strip():
             errors.append(f"{label}: paste the creator's partnership ad code")
         if kind == "partnership_post" and not ad.get("ig_media_id", "").strip().isdigit():
@@ -134,6 +163,26 @@ def _validate_ads(ads, cfg, needs_url):
         if kind.startswith("partnership") and not cfg.get("IG_USER_ID"):
             errors.append(f"{label}: partnership ads need IG_USER_ID in the .env file")
     return errors
+
+
+def _asset_problems(assets):
+    if not assets:
+        return ["add at least one image or video"]
+    exts = [_ext(a.get("file_name")) for a in assets]
+    if any(e not in IMAGE_EXT | VIDEO_EXT or not a.get("file_id") for e, a in zip(exts, assets)):
+        return ["files must be .jpg, .png, .mp4, .mov or .m4v"]
+    if len({e in VIDEO_EXT for e in exts}) > 1:
+        return ["use only images or only videos in one ad (Meta can't mix them across "
+                "sizes). Make the static and video versions separate ads"]
+    problems = []
+    taken = []
+    for a in assets:
+        if a.get("slot") not in SLOTS:
+            problems.append(f"choose a size for {a.get('file_name')}")
+        taken += slots_of(a)
+    for slot in sorted({s for s in taken if taken.count(s) > 1}):
+        problems.append(f"two files are set as {slot}; keep one")
+    return problems
 
 
 def campaign_payload(spec, currency):
@@ -232,20 +281,62 @@ def creative_payload(ad, cfg, media, app=None):
     story = {"page_id": page}
     if ig:
         story["instagram_user_id"] = ig
-    if "video_id" in media:
+    out["object_story_spec"] = story
+    if kind == "partnership_new":
+        out["instagram_branded_content"] = {"sponsor_id": media["creator_id"]}
+    if len(media["assets"]) > 1:
+        out["asset_feed_spec"] = _placement_spec(ad, media["assets"], link, cta)
+        return out
+    single = media["assets"][0]
+    if "video_id" in single:
         story["video_data"] = _clean({
-            "video_id": media["video_id"], "image_url": media.get("thumb_url"),
-            "image_hash": media.get("thumb_hash"), "message": ad.get("primary_text"),
+            "video_id": single["video_id"], "image_url": single.get("thumb_url"),
+            "image_hash": single.get("thumb_hash"), "message": ad.get("primary_text"),
             "title": ad.get("headline"), "link_description": ad.get("description"),
             "call_to_action": cta})
     else:
         story["link_data"] = _clean({
-            "image_hash": media["image_hash"], "link": link,
+            "image_hash": single["image_hash"], "link": link,
             "message": ad.get("primary_text"), "name": ad.get("headline"),
             "description": ad.get("description"), "call_to_action": cta})
-    out["object_story_spec"] = story
-    if kind == "partnership_new":
-        out["instagram_branded_content"] = {"sponsor_id": media["creator_id"]}
+    return out
+
+
+def _placement_spec(ad, assets, link, cta):
+    """One creative that shows each size in its own placements (placement asset
+    customization). The 1:1 file, or else the first file, covers everything else."""
+    video = "video_id" in assets[0]
+    default = next((a for a in assets if a["slots"] == ["square"]), assets[0])
+    rules, items = [], []
+    for slot, spec in PLACEMENTS.items():
+        if any(slot in a["slots"] for a in assets):
+            spec = {k: list(v) for k, v in spec.items()}
+            if video:  # Explore home shows images only
+                spec["instagram_positions"] = [p for p in spec.get("instagram_positions", [])
+                                               if p != "explore_home"] or None
+                spec = {k: v for k, v in spec.items() if v}
+            rules.append({"customization_spec": spec,
+                          ("video_label" if video else "image_label"): {"name": slot}})
+    rules.append({"customization_spec": {},
+                  ("video_label" if video else "image_label"): {"name": "default"}})
+    for a in assets:
+        labels = [s for s in a["slots"] if s != "square"] + (["default"] if a is default else [])
+        if not labels:
+            continue  # a second fallback file would never be shown
+        tags = [{"name": n} for n in labels]
+        items.append({"video_id": a["video_id"], "thumbnail_url": a["thumb_url"], "adlabels": tags}
+                     if video else {"hash": a["image_hash"], "adlabels": tags})
+    link_url = {"website_url": link}
+    if cta["value"].get("app_link"):
+        link_url["deeplink_url"] = cta["value"]["app_link"]
+    out = {"ad_formats": ["SINGLE_VIDEO" if video else "SINGLE_IMAGE"],
+           "optimization_type": "PLACEMENT", "videos" if video else "images": items,
+           "link_urls": [link_url], "call_to_action_types": [cta["type"]],
+           "asset_customization_rules": rules}
+    for key, field in (("bodies", "primary_text"), ("titles", "headline"),
+                       ("descriptions", "description")):
+        if ad.get(field):
+            out[key] = [{"text": ad[field]}]
     return out
 
 
@@ -255,25 +346,28 @@ def _clean(d):
 
 def _prepare_media(client, account, cfg, ad, file_path, cache):
     """Uploads this ad's files, reusing anything already uploaded in this run."""
-    media = {}
+    media = {"assets": []}
     kind = ad["type"]
-    if kind in ("image", "video", "partnership_new"):
-        name, fid = ad["file_name"], ad["file_id"]
+    assets = ad_assets(ad) if kind in FILE_TYPES else []
+    for asset in assets:
+        name, fid = asset["file_name"], asset["file_id"]
+        item = {"slots": slots_of(asset)}
         if _ext(name) in VIDEO_EXT:
             if fid not in cache:
                 cache[fid] = client.upload_video(account, file_path(fid), name)
-            media["video_id"] = cache[fid]
+            item["video_id"] = cache[fid]
             thumb = ad.get("thumb_id")
-            if thumb:
+            if thumb and len(assets) == 1:
                 if thumb not in cache:
                     cache[thumb] = client.upload_image(account, file_path(thumb), ad["thumb_name"])
-                media["thumb_hash"] = cache[thumb]
+                item["thumb_hash"] = cache[thumb]
             else:
-                media["thumb_url"] = client.video_thumbnail(media["video_id"])
+                item["thumb_url"] = client.video_thumbnail(item["video_id"])
         else:
             if fid not in cache:
                 cache[fid] = client.upload_image(account, file_path(fid), name)
-            media["image_hash"] = cache[fid]
+            item["image_hash"] = cache[fid]
+        media["assets"].append(item)
     if kind == "partnership_new":
         username = ad["creator_username"].strip().lstrip("@")
         if not username.replace(".", "").replace("_", "").isalnum():

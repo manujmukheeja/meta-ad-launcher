@@ -136,11 +136,11 @@ def remove_old_uploads():
 
 LOGIN_PAGE = """<!doctype html><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign in - Meta Ads Launcher</title>
+<title>Sign in - Manuj's Meta Ads Launcher</title>
 <style>:root{color-scheme:light dark}body{font:15px system-ui;max-width:300px;margin:18vh auto;
 padding:0 16px}input,button{width:100%;box-sizing:border-box;padding:10px;margin-top:10px;
 font:inherit}</style>
-<h2>Meta Ads Launcher</h2><form method="post" action="/login">
+<h2>Manuj's Meta Ads Launcher</h2><form method="post" action="/login">
 <input type="password" name="password" placeholder="Team password" autofocus required>
 <button>Sign in</button></form><p>MESSAGE</p>"""
 
@@ -420,5 +420,5 @@ if __name__ == "__main__":
     os.makedirs(UPLOADS, exist_ok=True)
     os.makedirs(RUNS, exist_ok=True)
     host = "0.0.0.0" if HOSTED else "127.0.0.1"
-    print(f"Meta Ads Launcher running on {host}:{PORT}  (Ctrl+C to stop)", flush=True)
+    print(f"Manuj's Meta Ads Launcher running on {host}:{PORT}  (Ctrl+C to stop)", flush=True)
     ThreadingHTTPServer((host, PORT), Handler).serve_forever()
