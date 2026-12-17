@@ -1,0 +1,21 @@
+# Render blueprint. Secrets are typed into Render's dashboard, never stored in this file.
+services:
+  - type: web
+    name: meta-ads-launcher
+    runtime: python
+    plan: free               # sleeps when idle; files are wiped on restart
+    region: singapore
+    autoDeploy: false
+    buildCommand: pip install -r requirements.txt
+    startCommand: python3 server.py
+    healthCheckPath: /healthz
+    envVars:
+      - {key: PYTHON_VERSION, value: 3.12.7}
+      - {key: API_VERSION, value: v27.0}
+      - {key: TEAM_PASSWORD, sync: false}
+      - {key: ACCESS_TOKEN, sync: false}
+      - {key: AD_ACCOUNT_IDS, value: "5257624184259979,391323574362391"}
+      - {key: PAGE_ID, sync: false}
+      - {key: IG_USER_ID, sync: false}
+      - {key: PIXEL_ID, sync: false}
+      - {key: APP_SECRET, sync: false}

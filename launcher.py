@@ -1,0 +1,424 @@
+"""Turns a launch spec from the UI into campaigns, ad sets, creatives and ads."""
+import datetime
+import os
+
+from meta_api import MetaError
+
+# Currencies whose Meta budgets are in whole units rather than hundredths.
+ZERO_DECIMAL = {"CLP", "COP", "CRC", "HUF", "ISK", "IDR", "JPY", "KRW", "PYG", "TWD", "VND"}
+
+# objective -> (allowed optimization goals, needs pixel, conversion events)
+OBJECTIVES = {
+    "OUTCOME_SALES": (["OFFSITE_CONVERSIONS"], True,
+                      ["PURCHASE", "ADD_TO_CART", "INITIATED_CHECKOUT"]),
+    "OUTCOME_LEADS": (["OFFSITE_CONVERSIONS"], True, ["LEAD", "COMPLETE_REGISTRATION"]),
+    "OUTCOME_TRAFFIC": (["LINK_CLICKS", "LANDING_PAGE_VIEWS"], False, []),
+    "OUTCOME_AWARENESS": (["REACH"], False, []),
+    "OUTCOME_ENGAGEMENT": (["THRUPLAY"], False, []),
+    "OUTCOME_APP_PROMOTION": (["APP_INSTALLS", "OFFSITE_CONVERSIONS", "VALUE"], False,
+                              ["PURCHASE", "ADD_TO_CART", "INITIATED_CHECKOUT",
+                               "COMPLETE_REGISTRATION", "START_TRIAL", "SUBSCRIBE"]),
+}
+APP_OBJECTIVES = {"OUTCOME_APP_PROMOTION", "APP_INSTALLS"}  # second one: older campaigns
+
+AD_TYPES = {"image", "video", "partnership_code", "partnership_post", "partnership_new"}
+VIDEO_EXT = {".mp4", ".mov", ".m4v"}
+IMAGE_EXT = {".jpg", ".jpeg", ".png"}
+
+
+def _ext(name):
+    return os.path.splitext(name or "")[1].lower()
+
+
+def store_os(url):
+    """Which phone OS an app store link is for, or None if it is not a store link."""
+    url = str(url or "")
+    if url.startswith(("https://apps.apple.com/", "https://itunes.apple.com/",
+                       "http://itunes.apple.com/", "http://apps.apple.com/")):
+        return "iOS"
+    if url.startswith(("https://play.google.com/", "http://play.google.com/")):
+        return "Android"
+    return None
+
+
+def validate(spec, cfg, targets=None):
+    """Returns a list of problems; empty means the spec can be sent.
+    targets: the existing ad sets being added to (see lookup_adsets), else None."""
+    errors = []
+    if not cfg.get("AD_ACCOUNT_ID") or not cfg.get("PAGE_ID"):
+        errors.append("Choose an ad account, and set PAGE_ID in the settings")
+    if spec.get("mode") == "existing":
+        if not targets:
+            return errors + ["Pick at least one existing ad set"]
+        for t in targets:
+            if t["objective"] in APP_OBJECTIVES and not t["app"]:
+                errors.append(f"Ad set '{t['name']}' has no app store link to send people to")
+        needs_url = any(t["objective"] not in APP_OBJECTIVES for t in targets)
+    else:
+        errors += _validate_new(spec, cfg)
+        needs_url = spec.get("campaign", {}).get("objective") != "OUTCOME_APP_PROMOTION"
+    return errors + _validate_ads(spec.get("ads", []), cfg, needs_url)
+
+
+def _validate_new(spec, cfg):
+    errors = []
+    c, a = spec.get("campaign", {}), spec.get("adset", {})
+    if not c.get("name", "").strip():
+        errors.append("Campaign name is required")
+    objective = c.get("objective")
+    if objective not in OBJECTIVES:
+        return errors + ["Choose a campaign objective"]
+    goals, needs_pixel, events = OBJECTIVES[objective]
+    if a.get("optimization_goal") not in goals:
+        errors.append("That optimization goal does not fit the objective")
+    if needs_pixel:
+        if not (a.get("pixel_id") or cfg.get("PIXEL_ID")):
+            errors.append("A Pixel ID is required for sales and leads campaigns")
+        if a.get("event") not in events:
+            errors.append("Choose a conversion event")
+    if objective == "OUTCOME_APP_PROMOTION":
+        if not str(c.get("application_id", "")).strip().isdigit():
+            errors.append("Enter the app ID (numbers only)")
+        if not store_os(c.get("object_store_url")):
+            errors.append("Enter the App Store or Google Play link of the app")
+        goal = a.get("optimization_goal")
+        if goal != "APP_INSTALLS" and a.get("event") not in events:
+            errors.append("Choose the app event to optimize for")
+        if goal == "VALUE" and a.get("event") != "PURCHASE":
+            errors.append("Value optimization uses the PURCHASE event")
+    try:
+        if float(c.get("daily_budget") or 0) <= 0:
+            errors.append("Daily budget must be above 0")
+        age_min, age_max = int(a.get("age_min", 18)), int(a.get("age_max", 65))
+        if not 13 <= age_min <= age_max <= 65:
+            errors.append("Age range must be within 13 to 65")
+        elif a.get("advantage_audience") and (age_min > 25 or age_max < 65):
+            errors.append("With Advantage+ audience on, minimum age can be at most 25 and "
+                          "maximum age must be 65. Turn it off to target a narrower range")
+    except ValueError:
+        errors.append("Budget and ages must be numbers")
+    if not a.get("countries"):
+        errors.append("Enter at least one country code")
+    return errors
+
+
+def _validate_ads(ads, cfg, needs_url):
+    errors = []
+    if not ads:
+        errors.append("Add at least one ad")
+
+    ids = [ad.get("id") for ad in ads]
+    if len(set(ids)) != len(ids):
+        errors.append("Ad rows must have unique ids")
+    for i, ad in enumerate(ads, 1):
+        label = f"Ad {i} ({ad.get('name') or 'unnamed'})"
+        kind = ad.get("type")
+        if not ad.get("name", "").strip():
+            errors.append(f"{label}: name is required")
+        if kind not in AD_TYPES:
+            errors.append(f"{label}: unknown ad type")
+            continue
+        if needs_url and not str(ad.get("url", "")).startswith("https://"):
+            errors.append(f"{label}: website URL must start with https://")
+        ext = _ext(ad.get("file_name"))
+        allowed = {"image": IMAGE_EXT, "video": VIDEO_EXT,
+                   "partnership_new": IMAGE_EXT | VIDEO_EXT}.get(kind)
+        if allowed and (not ad.get("file_id") or ext not in allowed):
+            errors.append(f"{label}: attach a {' / '.join(sorted(allowed))} file")
+        if kind == "partnership_code" and not ad.get("ad_code", "").strip():
+            errors.append(f"{label}: paste the creator's partnership ad code")
+        if kind == "partnership_post" and not ad.get("ig_media_id", "").strip().isdigit():
+            errors.append(f"{label}: Instagram media ID must be a number")
+        if kind == "partnership_new" and not ad.get("creator_username", "").strip():
+            errors.append(f"{label}: enter the creator's Instagram username")
+        if kind.startswith("partnership") and not cfg.get("IG_USER_ID"):
+            errors.append(f"{label}: partnership ads need IG_USER_ID in the .env file")
+    return errors
+
+
+def campaign_payload(spec, currency):
+    c = spec["campaign"]
+    out = {"name": c["name"].strip(), "objective": c["objective"], "status": "PAUSED",
+           "special_ad_categories": [c["special_category"]] if c.get("special_category") else []}
+    if c.get("budget_level") == "campaign":
+        out["daily_budget"] = _minor(c["daily_budget"], currency)
+        out["bid_strategy"] = "LOWEST_COST_WITHOUT_CAP"
+    else:
+        out["is_adset_budget_sharing_enabled"] = False
+    if c["objective"] == "OUTCOME_APP_PROMOTION" and c.get("skadnetwork") \
+            and store_os(c["object_store_url"]) == "iOS":
+        out["is_skadnetwork_attribution"] = True
+        out["promoted_object"] = _app(c)
+    return out
+
+
+def _app(c):
+    return {"application_id": str(c["application_id"]).strip(),
+            "object_store_url": c["object_store_url"].strip()}
+
+
+def _minor(amount, currency):
+    return int(round(float(amount) * (1 if currency in ZERO_DECIMAL else 100)))
+
+
+def adset_payload(spec, cfg, campaign_id, name, currency):
+    c, a = spec["campaign"], spec["adset"]
+    targeting = {
+        "geo_locations": {"countries": [x.strip().upper() for x in a["countries"] if x.strip()]},
+        "age_min": int(a.get("age_min", 18)),
+        "targeting_automation": {"advantage_audience": 1 if a.get("advantage_audience") else 0},
+    }
+    if not a.get("advantage_audience"):
+        targeting["age_max"] = int(a.get("age_max", 65))
+    if a.get("gender") in (1, 2, "1", "2"):
+        targeting["genders"] = [int(a["gender"])]
+    out = {"name": name, "campaign_id": campaign_id, "status": "PAUSED",
+           "billing_event": "IMPRESSIONS", "optimization_goal": a["optimization_goal"],
+           "targeting": targeting}
+    if c.get("budget_level") != "campaign":
+        out["daily_budget"] = _minor(c["daily_budget"], currency)
+        out["bid_strategy"] = "LOWEST_COST_WITHOUT_CAP"
+    if OBJECTIVES[c["objective"]][1]:
+        out["promoted_object"] = {"pixel_id": a.get("pixel_id") or cfg["PIXEL_ID"],
+                                  "custom_event_type": a["event"]}
+    if c["objective"] in ("OUTCOME_SALES", "OUTCOME_LEADS", "OUTCOME_TRAFFIC"):
+        out["destination_type"] = "WEBSITE"
+    if c["objective"] == "OUTCOME_APP_PROMOTION":
+        out["destination_type"] = "APP"
+        out["promoted_object"] = _app(c)
+        if a["optimization_goal"] != "APP_INSTALLS":
+            out["promoted_object"]["custom_event_type"] = a["event"]
+        targeting["user_os"] = [store_os(c["object_store_url"])]
+        targeting["device_platforms"] = ["mobile"]
+    if a.get("start_time"):
+        out["start_time"] = _with_offset(a["start_time"])
+    if a.get("end_time"):
+        out["end_time"] = _with_offset(a["end_time"])
+    if a.get("dsa_name"):
+        out["dsa_beneficiary"] = out["dsa_payor"] = a["dsa_name"]
+    return out
+
+
+def _with_offset(local):
+    """'2027-01-05T09:00' as typed in the browser -> ISO 8601 with this Mac's UTC offset."""
+    return datetime.datetime.fromisoformat(local).astimezone().isoformat()
+
+
+def creative_payload(ad, cfg, media, app=None):
+    """media holds what was uploaded or looked up: image_hash, video_id, thumb_url, creator_id.
+    app is set for app promotion ads: the ad then links to the app's store page."""
+    kind, page, ig = ad["type"], cfg["PAGE_ID"], cfg.get("IG_USER_ID")
+    link = app["object_store_url"] if app else ad["url"]
+    cta = {"type": ad.get("cta") or ("INSTALL_MOBILE_APP" if app else "LEARN_MORE"),
+           "value": {"link": link}}
+    if app and ad.get("app_link"):
+        cta["value"]["app_link"] = ad["app_link"].strip()
+    out = {"name": ad["name"].strip()}
+    if ad.get("url_tags"):
+        out["url_tags"] = ad["url_tags"].lstrip("?")
+
+    if kind in ("partnership_code", "partnership_post"):
+        out["object_id"] = page
+        out["facebook_branded_content"] = {"sponsor_page_id": page}
+        out["instagram_branded_content"] = {"sponsor_id": ig}
+        out["call_to_action"] = cta
+        out["branded_content"] = {"ad_format": 1}
+        if kind == "partnership_code":
+            out["branded_content"]["instagram_boost_post_access_token"] = ad["ad_code"].strip()
+        else:
+            out["source_instagram_media_id"] = ad["ig_media_id"].strip()
+        return out
+
+    story = {"page_id": page}
+    if ig:
+        story["instagram_user_id"] = ig
+    if "video_id" in media:
+        story["video_data"] = _clean({
+            "video_id": media["video_id"], "image_url": media.get("thumb_url"),
+            "image_hash": media.get("thumb_hash"), "message": ad.get("primary_text"),
+            "title": ad.get("headline"), "link_description": ad.get("description"),
+            "call_to_action": cta})
+    else:
+        story["link_data"] = _clean({
+            "image_hash": media["image_hash"], "link": link,
+            "message": ad.get("primary_text"), "name": ad.get("headline"),
+            "description": ad.get("description"), "call_to_action": cta})
+    out["object_story_spec"] = story
+    if kind == "partnership_new":
+        out["instagram_branded_content"] = {"sponsor_id": media["creator_id"]}
+    return out
+
+
+def _clean(d):
+    return {k: v for k, v in d.items() if v not in (None, "")}
+
+
+def _prepare_media(client, account, cfg, ad, file_path, cache):
+    """Uploads this ad's files, reusing anything already uploaded in this run."""
+    media = {}
+    kind = ad["type"]
+    if kind in ("image", "video", "partnership_new"):
+        name, fid = ad["file_name"], ad["file_id"]
+        if _ext(name) in VIDEO_EXT:
+            if fid not in cache:
+                cache[fid] = client.upload_video(account, file_path(fid), name)
+            media["video_id"] = cache[fid]
+            thumb = ad.get("thumb_id")
+            if thumb:
+                if thumb not in cache:
+                    cache[thumb] = client.upload_image(account, file_path(thumb), ad["thumb_name"])
+                media["thumb_hash"] = cache[thumb]
+            else:
+                media["thumb_url"] = client.video_thumbnail(media["video_id"])
+        else:
+            if fid not in cache:
+                cache[fid] = client.upload_image(account, file_path(fid), name)
+            media["image_hash"] = cache[fid]
+    if kind == "partnership_new":
+        username = ad["creator_username"].strip().lstrip("@")
+        if not username.replace(".", "").replace("_", "").isalnum():
+            raise MetaError(f"'{username}' is not a valid Instagram username")
+        res = client.get(cfg["IG_USER_ID"], fields=f"business_discovery.username({username}){{id}}")
+        media["creator_id"] = res["business_discovery"]["id"]
+    return media
+
+
+def lookup_adsets(client, adset_ids, account_id=None):
+    """Reads the chosen ad sets from Meta: their objective and, for app ads, the store link."""
+    targets = []
+    for adset_id in adset_ids:
+        if not str(adset_id).isdigit():
+            raise MetaError("Ad set IDs must be numbers")
+        res = client.get(str(adset_id), fields="name,account_id,campaign_id,promoted_object,"
+                                               "campaign{name,objective,promoted_object}")
+        if account_id and res.get("account_id") != account_id:
+            raise MetaError(f"Ad set {res.get('name', adset_id)} belongs to another ad account")
+        campaign = res.get("campaign", {})
+        url = (res.get("promoted_object") or {}).get("object_store_url") \
+            or (campaign.get("promoted_object") or {}).get("object_store_url")
+        is_app = campaign.get("objective") in APP_OBJECTIVES
+        targets.append({"id": str(adset_id), "name": res.get("name", str(adset_id)),
+                        "objective": campaign.get("objective"),
+                        "app": {"object_store_url": url} if is_app and url else None})
+    return targets
+
+
+def launch(client, cfg, spec, state, file_path, save, currency, targets=None):
+    """Creates everything PAUSED. Safe to call again with the same state: finished
+    objects are skipped, so only what failed is retried.
+    With targets, adds every ad to each of those existing ad sets instead."""
+    account = "act_" + cfg["AD_ACCOUNT_ID"].replace("act_", "")
+    for key in ("ads", "adsets", "media", "creatives"):
+        state.setdefault(key, {})
+    state["mode"] = "existing" if targets else "new"
+    state["status"], state["error"] = "running", None
+    state["total"] = len(spec["ads"]) * len(targets or [None])
+    save(state)
+    try:
+        if not targets:
+            if not state.get("campaign_id"):
+                state["campaign_id"] = client.post(
+                    f"{account}/campaigns", campaign_payload(spec, currency))["id"]
+                save(state)
+            c = spec["campaign"]
+            new_app = _app(c) if c["objective"] == "OUTCOME_APP_PROMOTION" else None
+        for ad in spec["ads"]:
+            for target in targets or [None]:
+                key = f"{ad['id']}:{target['id']}" if target else ad["id"]
+                entry = state["ads"].setdefault(key, {})
+                if entry.get("ad_id"):
+                    continue
+                label = f"{ad['name']} \u2192 {target['name']}" if target else ad["name"]
+                entry.update(name=label, error=None, step="uploading")
+                save(state)
+                app = target["app"] if target else new_app
+                # One creative can serve several ad sets unless they link to different apps.
+                creative_key = f"{ad['id']}:{app['object_store_url'] if app else ''}"
+                try:
+                    if creative_key not in state["creatives"]:
+                        media = _prepare_media(client, account, cfg, ad, file_path, state["media"])
+                    if target:
+                        entry["adset_id"] = target["id"]
+                    else:
+                        entry["adset_id"] = _new_adset(
+                            client, account, cfg, spec, state, ad, currency)
+                    entry["step"] = "creating"
+                    save(state)
+                    if creative_key not in state["creatives"]:
+                        state["creatives"][creative_key] = client.post(
+                            f"{account}/adcreatives",
+                            creative_payload(ad, cfg, media, app))["id"]
+                    entry["ad_id"] = client.post(f"{account}/ads", {
+                        "name": ad["name"].strip(), "adset_id": entry["adset_id"],
+                        "creative": {"creative_id": state["creatives"][creative_key]},
+                        "status": "PAUSED"})["id"]
+                    entry["step"] = "done"
+                except (MetaError, KeyError, OSError) as e:
+                    entry.update(step="failed", error=str(e))
+                    # So that an edited row gets a fresh creative, unless other ads use it.
+                    if not any(k.split(":")[0] == ad["id"] and v.get("ad_id")
+                               for k, v in state["ads"].items()):
+                        state["creatives"].pop(creative_key, None)
+                save(state)
+        state["status"] = "finished"
+    except Exception as e:  # anything here stops the whole run; show it in the UI
+        state["status"], state["error"] = "stopped", str(e)
+    save(state)
+    return state
+
+
+def _new_adset(client, account, cfg, spec, state, ad, currency):
+    per_ad = spec["adset"].get("structure") == "per_ad"
+    key = ad["id"] if per_ad else "shared"
+    if key not in state["adsets"]:
+        name = ad["name"] if per_ad else spec["adset"].get("name") or \
+            spec["campaign"]["name"] + " - Ad set"
+        state["adsets"][key] = client.post(
+            f"{account}/adsets",
+            adset_payload(spec, cfg, state["campaign_id"], name, currency))["id"]
+    return state["adsets"][key]
+
+
+def activate(client, state, save):
+    """Switches on the ads that were created. For a new campaign also its ad sets and the
+    campaign; existing ad sets and campaigns are left as they are."""
+    done = [e for e in state.get("ads", {}).values() if e.get("ad_id")]
+    if not done:
+        raise MetaError("There are no created ads to activate")
+    for entry in done:
+        client.post(entry["ad_id"], {"status": "ACTIVE"})
+    if state.get("mode") == "existing":
+        state["activated"] = True
+        return save(state)
+    for adset_id in sorted({e["adset_id"] for e in done}):
+        client.post(adset_id, {"status": "ACTIVE"})
+    client.post(state["campaign_id"], {"status": "ACTIVE"})
+    state["activated"] = True
+    save(state)
+
+
+class DryRunClient:
+    """Records what would be sent without contacting Meta."""
+
+    def __init__(self):
+        self.calls = []
+
+    def _fake(self, edge, payload):
+        self.calls.append({"endpoint": edge, "payload": payload})
+        return f"<{edge.split('/')[-1]}-{len(self.calls)}>"
+
+    def post(self, path, params, files=None):
+        return {"id": self._fake(path, params)}
+
+    def get(self, path, **params):
+        self.calls.append({"endpoint": f"GET {path}", "payload": params})
+        return {"business_discovery": {"id": "<creator-ig-id>"}}
+
+    def upload_image(self, account, path, name):
+        return self._fake(f"{account}/adimages", {"file": name})
+
+    def upload_video(self, account, path, name):
+        return self._fake(f"{account}/advideos", {"file": name})
+
+    def video_thumbnail(self, video_id):
+        return "<auto-thumbnail-url>"

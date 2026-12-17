@@ -1,0 +1,195 @@
+"""Run: python3 -m unittest -v  (no network, nothing is sent to Meta)"""
+import unittest
+
+import launcher
+import server
+from meta_api import MetaError
+
+CFG = {"AD_ACCOUNT_ID": "1", "PAGE_ID": "2", "IG_USER_ID": "3", "PIXEL_ID": "4"}
+
+
+def spec(*ads, **adset):
+    return {
+        "campaign": {"name": "Test", "objective": "OUTCOME_SALES", "daily_budget": "500",
+                     "budget_level": "adset"},
+        "adset": {"countries": ["in"], "age_min": "18", "age_max": "65", "event": "PURCHASE",
+                  "advantage_audience": True, "optimization_goal": "OFFSITE_CONVERSIONS", **adset},
+        "ads": list(ads),
+    }
+
+
+def ad(i, kind, **extra):
+    return {"id": str(i), "name": f"ad {i}", "type": kind, "url": "https://example.com", **extra}
+
+
+ALL_TYPES = [
+    ad(1, "image", file_id="a", file_name="a.jpg"),
+    ad(2, "video", file_id="b", file_name="b.mp4"),
+    ad(3, "partnership_code", ad_code="CODE"),
+    ad(4, "partnership_post", ig_media_id="123"),
+    ad(5, "partnership_new", file_id="c", file_name="c.png", creator_username="@some.one"),
+]
+
+
+def run(client, s, state=None):
+    return launcher.launch(client, CFG, s, {} if state is None else state,
+                           lambda f: f, lambda st: None, "INR")
+
+
+class LauncherTests(unittest.TestCase):
+    def test_every_ad_type_is_created_paused(self):
+        client = launcher.DryRunClient()
+        state = run(client, spec(*ALL_TYPES))
+        self.assertEqual(launcher.validate(spec(*ALL_TYPES), CFG), [])
+        self.assertEqual([e["step"] for e in state["ads"].values()], ["done"] * 5)
+        created = [c["payload"] for c in client.calls if "status" in c["payload"]]
+        self.assertEqual(len(created), 7)  # campaign, one ad set, five ads
+        self.assertTrue(all(p["status"] == "PAUSED" for p in created))
+
+    def test_budget_is_in_minor_units_and_on_one_level(self):
+        s = spec(ALL_TYPES[0])
+        self.assertEqual(launcher.adset_payload(s, CFG, "c", "n", "INR")["daily_budget"], 50000)
+        self.assertEqual(launcher.adset_payload(s, CFG, "c", "n", "JPY")["daily_budget"], 500)
+        s["campaign"]["budget_level"] = "campaign"
+        self.assertEqual(launcher.campaign_payload(s, "INR")["daily_budget"], 50000)
+        self.assertNotIn("daily_budget", launcher.adset_payload(s, CFG, "c", "n", "INR"))
+
+    def test_retry_creates_only_what_failed(self):
+        class Flaky(launcher.DryRunClient):
+            def post(self, path, params, files=None):
+                if path.endswith("/adcreatives") and params["name"] == "ad 3":
+                    raise MetaError("bad code")
+                return super().post(path, params, files)
+
+        state = run(Flaky(), spec(*ALL_TYPES[:3]))
+        self.assertEqual(state["ads"]["3"]["step"], "failed")
+        retry = launcher.DryRunClient()
+        run(retry, spec(*ALL_TYPES[:3]), state)
+        self.assertEqual([c["endpoint"] for c in retry.calls], ["act_1/adcreatives", "act_1/ads"])
+
+    def test_one_ad_set_per_ad(self):
+        client = launcher.DryRunClient()
+        run(client, spec(*ALL_TYPES[:2], structure="per_ad"))
+        self.assertEqual(sum(c["endpoint"].endswith("/adsets") for c in client.calls), 2)
+
+    def test_validation_catches_bad_rows(self):
+        errors = launcher.validate(
+            spec(ad(1, "video", file_id="a", file_name="a.jpg"),
+                 ad(2, "partnership_code", url="http://x"), age_max="40"), CFG)
+        self.assertEqual(len(errors), 4)
+
+    def test_activate_only_touches_created_objects(self):
+        client = launcher.DryRunClient()
+        state = {"campaign_id": "C", "ads": {"1": {"ad_id": "A", "adset_id": "S"},
+                                             "2": {"error": "x", "adset_id": "S2"}}}
+        launcher.activate(client, state, lambda s: None)
+        self.assertEqual([c["endpoint"] for c in client.calls], ["A", "S", "C"])
+
+
+IOS = "https://apps.apple.com/in/app/x/id1"
+ANDROID = "https://play.google.com/store/apps/details?id=x"
+
+
+def app_spec(store, goal="APP_INSTALLS", event=None):
+    s = spec(ad(1, "image", file_id="a", file_name="a.jpg", url=""),
+             optimization_goal=goal, event=event)
+    s["campaign"].update(objective="OUTCOME_APP_PROMOTION", application_id="9",
+                         object_store_url=store, skadnetwork=True)
+    return s
+
+
+class FakeAccount(launcher.DryRunClient):
+    """Two app ad sets (iOS and Android) and one website ad set."""
+
+    def get(self, path, **params):
+        objective = "OUTCOME_SALES" if path == "3" else "OUTCOME_APP_PROMOTION"
+        promoted = {} if path == "3" else {"object_store_url": IOS if path == "1" else ANDROID}
+        return {"name": "set " + path, "promoted_object": promoted,
+                "campaign": {"objective": objective}}
+
+
+class AppAndExistingTests(unittest.TestCase):
+    def test_app_campaign(self):
+        client = launcher.DryRunClient()
+        self.assertEqual(launcher.validate(app_spec(IOS), CFG), [])
+        run(client, app_spec(IOS))
+        sent = {c["endpoint"].split("/")[-1]: c["payload"] for c in client.calls}
+        self.assertTrue(sent["campaigns"]["is_skadnetwork_attribution"])
+        self.assertEqual(sent["adsets"]["targeting"]["user_os"], ["iOS"])
+        self.assertNotIn("custom_event_type", sent["adsets"]["promoted_object"])
+        link = sent["adcreatives"]["object_story_spec"]["link_data"]
+        self.assertEqual((link["link"], link["call_to_action"]["type"]),
+                         (IOS, "INSTALL_MOBILE_APP"))
+
+    def test_android_in_app_event(self):
+        s = app_spec(ANDROID, "OFFSITE_CONVERSIONS", "PURCHASE")
+        self.assertEqual(launcher.validate(s, CFG), [])
+        self.assertNotIn("is_skadnetwork_attribution", launcher.campaign_payload(s, "INR"))
+        adset = launcher.adset_payload(s, CFG, "c", "n", "INR")
+        self.assertEqual(adset["promoted_object"]["custom_event_type"], "PURCHASE")
+        self.assertEqual(adset["targeting"]["user_os"], ["Android"])
+
+    def test_add_to_existing_ad_sets(self):
+        client = FakeAccount()
+        targets = launcher.lookup_adsets(client, ["1", "2", "3"])
+        s = spec(ad(1, "image", file_id="a", file_name="a.jpg"))
+        s["mode"] = "existing"
+        self.assertEqual(launcher.validate(s, CFG, targets), [])
+        state = launcher.launch(client, CFG, s, {}, lambda f: f, lambda st: None, "INR", targets)
+        endpoints = [c["endpoint"].split("/")[-1] for c in client.calls]
+        self.assertNotIn("campaigns", endpoints)
+        self.assertNotIn("adsets", endpoints)
+        self.assertEqual(endpoints.count("adimages"), 1)
+        self.assertEqual(endpoints.count("adcreatives"), 3)  # one per destination
+        self.assertEqual(endpoints.count("ads"), 3)
+
+        activator = launcher.DryRunClient()
+        launcher.activate(activator, state, lambda st: None)
+        self.assertEqual(len(activator.calls), 3)  # only the ads
+
+    def test_existing_web_ad_set_needs_url(self):
+        targets = launcher.lookup_adsets(FakeAccount(), ["3"])
+        s = spec(ad(1, "image", file_id="a", file_name="a.jpg", url=""))
+        s["mode"] = "existing"
+        self.assertEqual(len(launcher.validate(s, CFG, targets)), 1)
+
+
+class LoginTests(unittest.TestCase):
+    def setUp(self):
+        server.TEAM_PASSWORD = "a-long-team-password"
+        server.FAILED_LOGINS.clear()
+
+    def test_session_cookie(self):
+        token = server.new_session()
+        self.assertTrue(server.valid_session("x=1; session=" + token))
+        self.assertFalse(server.valid_session("session=" + token[:-1] + "x"))
+        self.assertFalse(server.valid_session("session=1." + server.sign(1)))
+        self.assertFalse(server.valid_session(None))
+
+    def test_wrong_passwords_lock_out(self):
+        self.assertTrue(server.check_password("a", "a-long-team-password")[0])
+        for _ in range(10):
+            self.assertFalse(server.check_password("a", "guess")[0])
+        self.assertFalse(server.check_password("a", "a-long-team-password")[0])
+        self.assertTrue(server.check_password("b", "a-long-team-password")[0])
+
+
+class AccountTests(unittest.TestCase):
+    def test_only_listed_accounts(self):
+        self.assertEqual(server.for_account({}, "391323574362391")["AD_ACCOUNT_ID"],
+                         "391323574362391")
+        for bad in ("", None, "999"):
+            with self.assertRaises(MetaError):
+                server.for_account({}, bad)
+
+    def test_ad_set_from_other_account_is_refused(self):
+        class Other(launcher.DryRunClient):
+            def get(self, path, **params):
+                return {"account_id": "2", "name": "x", "campaign": {}}
+
+        with self.assertRaises(MetaError):
+            launcher.lookup_adsets(Other(), ["1"], "1")
+
+
+if __name__ == "__main__":
+    unittest.main()

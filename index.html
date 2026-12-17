@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meta Ads Launcher</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#1c1e21;--muted:#65676b;--line:#dadde1;--accent:#0866ff;--bad:#c0262d;--ok:#1a7f37}
+@media(prefers-color-scheme:dark){:root{--bg:#18191a;--card:#242526;--text:#e4e6eb;--muted:#b0b3b8;--line:#3e4042;--accent:#4c8dff;--bad:#ff7b81;--ok:#56d364}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 80px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 12px}
+section,.ad{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-top:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+label{display:block;font-size:12px;color:var(--muted)}
+input,select,textarea{display:block;width:100%;margin-top:4px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--text);font:inherit}
+input[type=checkbox],input[type=radio]{display:inline;width:auto;margin:0 6px 0 0}
+button{padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--text);font:inherit;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.drop{border:2px dashed var(--line);border-radius:8px;padding:20px;text-align:center;color:var(--muted)}
+.drop.over{border-color:var(--accent)}
+.muted{color:var(--muted)}.bad{color:var(--bad)}.ok{color:var(--ok)}
+pre{overflow:auto;max-height:400px;background:var(--bg);padding:12px;border-radius:6px;font-size:12px}
+.adhead{display:flex;justify-content:space-between;gap:8px;margin-bottom:10px}
+</style>
+</head>
+<body>
+<main>
+<h1>Meta Ads Launcher</h1>
+<div id="conn" class="muted">Checking connection…</div>
+<section id="settings">
+<details>
+<summary>Connection settings</summary>
+<div class="row muted">Saved only to the .env file on this Mac. Saved values are never shown again; leave a field blank to keep it.</div>
+<form id="settingsForm" autocomplete="off">
+<div class="grid">
+<label>Access token<input type="password" name="ACCESS_TOKEN" autocomplete="new-password"></label>
+<label>Facebook Page ID<input name="PAGE_ID"></label>
+<label>Instagram account ID<input name="IG_USER_ID"></label>
+<label>Pixel ID<input name="PIXEL_ID"></label>
+<label>App secret (only if required)<input type="password" name="APP_SECRET" autocomplete="new-password"></label>
+</div>
+<div class="row"><button class="primary">Save and connect</button></div>
+</form>
+</details>
+</section>
+
+<div class="grid" style="margin-top:12px">
+<label>Ad account<select id="account"><option value="">Choose an ad account</option></select></label>
+</div>
+<div class="row">
+<label><input type="radio" name="mode" value="new" checked> New campaign</label>
+<label><input type="radio" name="mode" value="existing"> Add creatives to existing campaigns and ad sets</label>
+</div>
+
+<section class="existing-only" hidden>
+<h2>Where the ads go</h2>
+<div class="grid">
+<label>Campaign<select id="campaignPick"><option value="">Choose a campaign</option></select></label>
+<label>Find campaign<input id="campaignFind" placeholder="Type part of the name"></label>
+</div>
+<div class="row muted">Tick ad sets, from one campaign or several. Every ad below goes into each ticked ad set.</div>
+<div id="adsetList"></div>
+<div id="chosen" class="row"></div>
+</section>
+
+<section class="new-only">
+<h2>1. Campaign</h2>
+<div class="grid">
+<label>Campaign name<input id="c_name"></label>
+<label>Objective<select id="c_objective">
+<option value="OUTCOME_APP_PROMOTION">App promotion</option><option value="OUTCOME_SALES">Sales (website)</option><option value="OUTCOME_LEADS">Leads (website)</option>
+<option value="OUTCOME_TRAFFIC">Traffic</option><option value="OUTCOME_AWARENESS">Awareness</option>
+<option value="OUTCOME_ENGAGEMENT">Video views</option></select></label>
+<label>Budget set on<select id="c_budget_level"><option value="adset">Each ad set</option><option value="campaign">Campaign (Advantage+ budget)</option></select></label>
+<label>Daily budget <span id="cur"></span><input id="c_daily_budget" type="number" min="1" step="any"></label>
+<label>Special ad category<select id="c_special_category"><option value="">None</option><option>HOUSING</option><option>EMPLOYMENT</option><option>FINANCIAL_PRODUCTS_SERVICES</option><option>ISSUES_ELECTIONS_POLITICS</option><option>ONLINE_GAMBLING_AND_GAMING</option></select></label>
+</div>
+<div class="grid app-only" style="margin-top:12px">
+<label>App<select id="appPick"><option value="">Type the details, or pick an app</option></select></label>
+<label>App ID<input id="c_application_id"></label>
+<label>App Store or Google Play link<input id="c_object_store_url" placeholder="https://"></label>
+</div>
+<div class="row app-only"><label><input type="checkbox" id="c_skadnetwork" checked>iOS 14+ campaign (SKAdNetwork). Ignored for Android.</label></div>
+</section>
+
+<section class="new-only">
+<h2>2. Audience and delivery</h2>
+<div class="grid">
+<label>Ad set structure<select id="a_structure"><option value="shared">All ads in one ad set</option><option value="per_ad">One ad set per ad</option></select></label>
+<label>Ad set name (optional)<input id="a_name"></label>
+<label>Countries (e.g. IN, AE)<input id="a_countries" value="IN"></label>
+<label>Min age<input id="a_age_min" type="number" value="18"></label>
+<label>Max age<input id="a_age_max" type="number" value="65"></label>
+<label>Gender<select id="a_gender"><option value="">All</option><option value="1">Men</option><option value="2">Women</option></select></label>
+<label>Optimize for<select id="a_optimization_goal"></select></label>
+<label class="ev">Conversion event<select id="a_event"></select></label>
+<label class="px">Pixel ID (blank = from .env)<input id="a_pixel_id"></label>
+<label>Start (optional)<input id="a_start_time" type="datetime-local"></label>
+<label>End (optional)<input id="a_end_time" type="datetime-local"></label>
+<label>Advertiser name (EU targeting only)<input id="a_dsa_name"></label>
+</div>
+<div class="row"><label><input type="checkbox" id="a_advantage_audience" checked>Advantage+ audience</label></div>
+</section>
+
+<section>
+<h2>Ads</h2>
+<div id="drop" class="drop">Drop images and videos here (one ad is created per file)
+<div class="row" style="justify-content:center"><input type="file" id="files" multiple accept=".jpg,.jpeg,.png,.mp4,.mov,.m4v" style="width:auto"></div></div>
+<div class="row">
+<button data-add="partnership_code">+ Partnership (ad code)</button>
+<button data-add="partnership_post">+ Partnership (creator post ID)</button>
+<button data-add="image">+ Blank ad</button>
+<label>Import CSV<input type="file" id="csv" accept=".csv"></label>
+<a id="tpl" download="ads-template.csv">CSV template</a>
+</div>
+<div class="row muted">Defaults below fill any ad field you leave blank.</div>
+<div class="grid">
+<label>Primary text<textarea id="d_primary_text" rows="2"></textarea></label>
+<label>Headline<input id="d_headline"></label>
+<label>Description<input id="d_description"></label>
+<label>Website URL (not needed for app campaigns)<input id="d_url" placeholder="https://"></label>
+<label>App deep link (optional)<input id="d_app_link"></label>
+<label>Button<select id="d_cta"></select></label>
+<label>URL tags<input id="d_url_tags" placeholder="utm_source=meta&utm_campaign={{campaign.name}}"></label>
+</div>
+<div id="ads"></div>
+</section>
+
+<section>
+<h2>Launch</h2>
+<div class="muted">Everything is created <b>paused</b>. Nothing spends until you press Activate.</div>
+<div class="row">
+<button id="preview">Preview (sends nothing)</button>
+<button id="launch" class="primary">Create paused campaign</button>
+<button id="activate" hidden>Activate (starts spending)</button>
+<button id="reset" hidden>Start over</button>
+</div>
+<div id="out"></div>
+</section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const EVENTS = {OUTCOME_SALES:["PURCHASE","ADD_TO_CART","INITIATED_CHECKOUT"],OUTCOME_LEADS:["LEAD","COMPLETE_REGISTRATION"]};
+const GOALS = {OUTCOME_SALES:["OFFSITE_CONVERSIONS"],OUTCOME_LEADS:["OFFSITE_CONVERSIONS"],OUTCOME_TRAFFIC:["LANDING_PAGE_VIEWS","LINK_CLICKS"],OUTCOME_AWARENESS:["REACH"],OUTCOME_ENGAGEMENT:["THRUPLAY"]};
+EVENTS.OUTCOME_APP_PROMOTION = ["PURCHASE","ADD_TO_CART","INITIATED_CHECKOUT","COMPLETE_REGISTRATION","START_TRIAL","SUBSCRIBE"];
+GOALS.OUTCOME_APP_PROMOTION = ["APP_INSTALLS","OFFSITE_CONVERSIONS","VALUE"];
+const CTAS = ["INSTALL_MOBILE_APP","USE_MOBILE_APP","PLAY_GAME","LEARN_MORE","SHOP_NOW","ORDER_NOW","SIGN_UP","DOWNLOAD","BOOK_TRAVEL","SUBSCRIBE","GET_OFFER","CONTACT_US"];
+const TYPES = {image:"Static image",video:"Video",partnership_new:"Partnership: my file + creator",partnership_code:"Partnership: ad code",partnership_post:"Partnership: creator post ID"};
+const FIELDS = ["name","type","file","primary_text","headline","description","url","cta","url_tags","app_link","ad_code","ig_media_id","creator_username"];
+let ads = [], runId = null, activated = false;
+const library = {}; // lower-case file name -> {file_id, file_name}
+
+const opts = (values, sel, labels) => values.map(v => `<option value="${v}"${v===sel?" selected":""}>${labels?labels[v]:v.replaceAll("_"," ")}</option>`).join("");
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const newId = () => crypto.randomUUID();
+
+async function api(path, body) {
+  const res = await fetch(path, body ? {method:"POST",headers:{"X-Launcher":"1","Content-Type":"application/json"},body:JSON.stringify(body)} : {});
+  if (res.status === 401) location.href = "/login";
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+async function upload(file) {
+  const res = await fetch("/api/upload", {method:"PUT",headers:{"X-Launcher":"1"},body:file});
+  if (res.status === 401) location.href = "/login";
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  const entry = {file_id:data.file_id, file_name:file.name};
+  library[file.name.toLowerCase()] = entry;
+  return entry;
+}
+
+const typeFor = name => /\.(mp4|mov|m4v)$/i.test(name) ? "video" : "image";
+
+async function addFiles(files) {
+  for (const file of files) {
+    $("out").textContent = `Uploading ${file.name}…`;
+    try {
+      const entry = await upload(file);
+      const waiting = ads.find(a => !a.file_id && a.file?.toLowerCase() === file.name.toLowerCase());
+      if (waiting) Object.assign(waiting, entry);
+      else ads.push({id:newId(), type:typeFor(file.name), name:file.name.replace(/\.[^.]+$/,""), ...entry});
+    } catch (e) { $("out").innerHTML = `<p class="bad">${esc(file.name)}: ${esc(e.message)}</p>`; return; }
+    render();
+  }
+  $("out").textContent = "";
+}
+
+function render() {
+  const input = (ad,key,label,extra="") => `<label>${label}<input data-k="${key}" value="${esc(ad[key])}" ${extra}></label>`;
+  $("ads").innerHTML = ads.map((ad,i) => {
+    const needsFile = ["image","video","partnership_new"].includes(ad.type);
+    const boosted = ["partnership_code","partnership_post"].includes(ad.type);
+    return `<div class="ad" data-i="${i}">
+    <div class="adhead"><b>Ad ${i+1}</b><span class="muted">${esc(ad.file_name || (needsFile ? (ad.file ? "Waiting for " + ad.file : "No file yet") : ""))}</span><button data-remove="${i}">Remove</button></div>
+    <div class="grid">
+    ${input(ad,"name","Ad name")}
+    <label>Type<select data-k="type">${opts(Object.keys(TYPES),ad.type,TYPES)}</select></label>
+    ${needsFile ? `<label>Creative file<input type="file" data-file="file" accept=".jpg,.jpeg,.png,.mp4,.mov,.m4v"></label>` : ""}
+    ${needsFile && typeFor(ad.file_name||"")==="video" ? `<label>Thumbnail (optional) ${esc(ad.thumb_name)}<input type="file" data-file="thumb" accept=".jpg,.jpeg,.png"></label>` : ""}
+    ${ad.type==="partnership_code" ? input(ad,"ad_code","Partnership ad code") : ""}
+    ${ad.type==="partnership_post" ? input(ad,"ig_media_id","Instagram media ID") : ""}
+    ${ad.type==="partnership_new" ? input(ad,"creator_username","Creator's Instagram username") : ""}
+    ${boosted ? "" : input(ad,"primary_text","Primary text") + input(ad,"headline","Headline") + input(ad,"description","Description")}
+    ${input(ad,"url","Website URL",'placeholder="default"')}
+    <label>Button<select data-k="cta"><option value="">Default</option>${opts(CTAS,ad.cta)}</select></label>
+    ${input(ad,"url_tags","URL tags",'placeholder="default"')}
+    ${input(ad,"app_link","App deep link",'placeholder="default"')}
+    </div></div>`;
+  }).join("");
+}
+
+$("ads").addEventListener("input", e => {
+  const box = e.target.closest(".ad"), k = e.target.dataset.k;
+  if (box && k) ads[box.dataset.i][k] = e.target.value;
+});
+$("ads").addEventListener("change", async e => {
+  const box = e.target.closest(".ad"); if (!box) return;
+  const ad = ads[box.dataset.i];
+  if (e.target.dataset.k === "type") return render();
+  const slot = e.target.dataset.file, file = e.target.files?.[0];
+  if (!slot || !file) return;
+  try {
+    const entry = await upload(file);
+    if (slot === "thumb") Object.assign(ad, {thumb_id:entry.file_id, thumb_name:entry.file_name});
+    else {
+      Object.assign(ad, entry);
+      if (ad.type !== "partnership_new") ad.type = typeFor(file.name);
+    }
+  } catch (err) { $("out").innerHTML = `<p class="bad">${esc(err.message)}</p>`; }
+  render();
+});
+document.addEventListener("click", e => {
+  if (e.target.dataset.add) { ads.push({id:newId(), type:e.target.dataset.add, name:""}); render(); }
+  if (e.target.dataset.remove) { ads.splice(+e.target.dataset.remove,1); render(); }
+});
+
+$("files").onchange = e => { addFiles([...e.target.files]); e.target.value = ""; };
+["dragover","dragleave","drop"].forEach(type => $("drop").addEventListener(type, e => {
+  e.preventDefault();
+  $("drop").classList.toggle("over", type === "dragover");
+  if (type === "drop") addFiles([...e.dataTransfer.files]);
+}));
+
+function parseCsv(text) {
+  const rows = [[]]; let cell = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) { if (c === '"' && text[i+1] === '"') { cell += '"'; i++; } else if (c === '"') quoted = false; else cell += c; }
+    else if (c === '"') quoted = true;
+    else if (c === ",") { rows.at(-1).push(cell); cell = ""; }
+    else if (c === "\n") { rows.at(-1).push(cell); cell = ""; rows.push([]); }
+    else if (c !== "\r") cell += c;
+  }
+  rows.at(-1).push(cell);
+  return rows.filter(r => r.some(v => v.trim()));
+}
+$("csv").onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  const [head, ...rows] = parseCsv((await file.text()).replace(/^﻿/,""));
+  for (const row of rows) {
+    const rec = Object.fromEntries(head.map((h,i) => [h.trim().toLowerCase(), (row[i] ?? "").trim()]));
+    const ad = {id:newId()};
+    FIELDS.forEach(f => { if (rec[f]) ad[f] = rec[f]; });
+    ad.type = TYPES[ad.type] ? ad.type : typeFor(ad.file || "");
+    ad.name ||= (ad.file || "Ad").replace(/\.[^.]+$/,"");
+    const known = library[(ad.file || "").toLowerCase()];
+    if (known) {
+      Object.assign(ad, known);
+      // Drop the blank ad that was auto-made when this file was added.
+      ads = ads.filter(a => !(a.file_id === known.file_id && !a.file));
+    }
+    ads.push(ad);
+  }
+  e.target.value = ""; render();
+};
+$("tpl").href = URL.createObjectURL(new Blob([FIELDS.join(",") + "\n" +
+  'Diwali static,image,offer.jpg,"Big offer, today only",Order now,,https://example.com,ORDER_NOW,,,,,\n' +
+  "Creator reel,partnership_code,,,,,https://example.com,SHOP_NOW,,,PASTE_CODE,,\n"], {type:"text/csv"}));
+
+const mode = () => document.querySelector("[name=mode]:checked").value;
+const chosen = new Map(); // ad set id -> "campaign / ad set"
+let campaigns = [];
+
+let accountList = [];
+function pickAccount() {
+  // Campaigns, ad sets and apps all belong to one account, so forget the old ones.
+  const account = accountList.find(a => a.id === $("account").value);
+  $("cur").textContent = account ? `(${account.currency})` : "";
+  localStorage.account = $("account").value;
+  campaigns = []; chosen.clear(); apps = null;
+  $("appPick").length = 1; $("adsetList").innerHTML = ""; showChosen(); listCampaigns();
+  $("c_application_id").value = $("c_object_store_url").value = "";
+  loadApps(); syncMode();
+}
+$("account").onchange = pickAccount;
+
+function syncObjective() {
+  const o = $("c_objective").value;
+  $("a_optimization_goal").innerHTML = opts(GOALS[o]);
+  $("a_event").innerHTML = opts(EVENTS[o] || []);
+  document.querySelectorAll(".app-only").forEach(el => el.hidden = o !== "OUTCOME_APP_PROMOTION");
+  document.querySelectorAll(".px").forEach(el => el.hidden = !["OUTCOME_SALES","OUTCOME_LEADS"].includes(o));
+  syncEvent();
+}
+function syncEvent() {
+  const o = $("c_objective").value;
+  document.querySelectorAll(".ev").forEach(el => el.hidden = !EVENTS[o] || $("a_optimization_goal").value === "APP_INSTALLS");
+}
+$("c_objective").onchange = () => { syncObjective(); loadApps(); };
+$("a_optimization_goal").onchange = syncEvent;
+
+let apps = null;
+async function loadApps() {
+  if (!$("account").value || apps || $("c_objective").value !== "OUTCOME_APP_PROMOTION") return;
+  try {
+    const r = await api("/api/apps?account=" + $("account").value);
+    if (!r.data) throw new Error(r.error);
+    apps = r.data;
+    $("appPick").insertAdjacentHTML("beforeend", apps.flatMap(app =>
+      Object.values(app.object_store_urls || {}).map(url => `<option value="${esc(app.id)}|${esc(url)}">${esc(app.name)} (${url.includes("google") ? "Android" : url.includes("apple") ? "iOS" : "other"})</option>`)).join(""));
+  } catch (e) { apps = null; }
+}
+$("appPick").onchange = e => {
+  const [id, url] = e.target.value.split("|");
+  if (id) { $("c_application_id").value = id; $("c_object_store_url").value = url; }
+};
+
+function listCampaigns() {
+  const q = $("campaignFind").value.toLowerCase();
+  $("campaignPick").innerHTML = '<option value="">Choose a campaign</option>' + campaigns
+    .filter(c => c.name.toLowerCase().includes(q))
+    .map(c => `<option value="${esc(c.id)}">${esc(c.name)} (${esc(c.effective_status)})</option>`).join("");
+}
+$("campaignFind").oninput = listCampaigns;
+
+async function syncMode() {
+  const existing = mode() === "existing";
+  document.querySelectorAll(".existing-only").forEach(el => el.hidden = !existing);
+  document.querySelectorAll(".new-only").forEach(el => el.hidden = existing);
+  if (!runId) $("launch").textContent = existing ? "Add paused ads" : "Create paused campaign";
+  if (existing && $("account").value && !campaigns.length) {
+    try {
+      const account = $("account").value;
+      const r = await api("/api/campaigns?account=" + account);
+      if ($("account").value !== account) return;
+      if (!r.data) throw new Error(r.error || "Could not list campaigns");
+      campaigns = r.data; listCampaigns();
+    } catch (e) { $("adsetList").innerHTML = errorList([e.message]); }
+  }
+}
+document.querySelectorAll("[name=mode]").forEach(el => el.onchange = syncMode);
+
+$("campaignPick").onchange = async e => {
+  const id = e.target.value;
+  if (!id) { $("adsetList").innerHTML = ""; return; }
+  $("adsetList").textContent = "Loading ad sets…";
+  const r = await api("/api/adsets?campaign_id=" + id);
+  if (e.target.value !== id) return; // another campaign was picked meanwhile
+  if (!r.data) { $("adsetList").innerHTML = errorList([r.error]); return; }
+  const campaign = campaigns.find(c => c.id === id).name;
+  $("adsetList").innerHTML = r.data.length ? r.data.map(a =>
+    `<label><input type="checkbox" data-adset="${esc(a.id)}" data-label="${esc(campaign + " / " + a.name)}"${chosen.has(a.id) ? " checked" : ""}> ${esc(a.name)} (${esc(a.effective_status)})</label>`).join("")
+    : '<p class="muted">This campaign has no ad sets.</p>';
+};
+function showChosen() {
+  $("chosen").innerHTML = [...chosen].map(([id,label]) => `<button data-unpick="${esc(id)}">${esc(label)} ✕</button>`).join("");
+}
+$("adsetList").onchange = e => {
+  const id = e.target.dataset.adset;
+  if (e.target.checked) chosen.set(id, e.target.dataset.label); else chosen.delete(id);
+  showChosen();
+};
+$("chosen").onclick = e => {
+  const id = e.target.dataset.unpick; if (!id) return;
+  chosen.delete(id);
+  const box = document.querySelector(`[data-adset="${id}"]`); if (box) box.checked = false;
+  showChosen();
+};
+
+function spec() {
+  const read = prefix => Object.fromEntries([...document.querySelectorAll(`[id^=${prefix}_]`)].map(el => [el.id.slice(2), el.type === "checkbox" ? el.checked : el.value]));
+  const adset = read("a"), defaults = read("d");
+  adset.countries = adset.countries.split(",").map(s => s.trim()).filter(Boolean);
+  // Send times with this computer's UTC offset, since a hosted server runs on UTC.
+  for (const k of ["start_time","end_time"]) if (adset[k]) {
+    const mins = -new Date(adset[k]).getTimezoneOffset(), two = n => String(Math.floor(n)).padStart(2,"0");
+    adset[k] += (mins < 0 ? "-" : "+") + two(Math.abs(mins)/60) + ":" + two(Math.abs(mins)%60);
+  }
+  return {account_id:$("account").value, mode:mode(), adset_ids:[...chosen.keys()], campaign:read("c"), adset, ads: ads.map(ad => {
+    const merged = {...ad};
+    for (const [k,v] of Object.entries(defaults)) merged[k] ||= v;
+    return merged;
+  })};
+}
+
+const errorList = errors => `<ul class="bad">${errors.map(e => `<li>${esc(e)}</li>`).join("")}</ul>`;
+
+$("preview").onclick = async () => {
+  try {
+    const r = await api("/api/preview", {spec:spec()});
+    $("out").innerHTML = r.errors ? errorList(r.errors) :
+      `<p class="ok">Looks complete: ${r.calls.length} API calls would be made. Meta still checks everything at launch.</p><pre>${esc(JSON.stringify(r.calls,null,2))}</pre>`;
+  } catch (e) { $("out").innerHTML = errorList([e.message]); }
+};
+
+function showRun(state) {
+  const rows = Object.values(state.ads || {});
+  const done = rows.filter(r => r.ad_id).length, failed = rows.filter(r => r.step === "failed").length;
+  const running = state.status === "running";
+  $("out").innerHTML = `<p><b>${running ? "Creating…" : state.activated ? "Activated. Meta will review the ads before they deliver." : state.status === "stopped" ? "Stopped" : "Finished"}</b> ${done} of ${state.total ?? "?"} ads created${failed ? `, ${failed} failed` : ""}.</p>`
+    + (state.error ? errorList([state.error]) : "")
+    + `<ul>${rows.map(r => `<li class="${r.ad_id ? "ok" : r.error ? "bad" : "muted"}">${esc(r.name)}: ${esc(r.error || (r.ad_id ? "created, ad ID " + r.ad_id : r.step))}</li>`).join("")}</ul>`
+    + (state.campaign_id ? `<p class="muted">Campaign ID ${esc(state.campaign_id)}. Review it in Ads Manager before activating.</p>` : "");
+  activated = !!state.activated;
+  $("launch").disabled = running || activated;
+  if (state.account_id && accountList.length && $("account").value !== state.account_id) {
+    $("account").value = state.account_id; pickAccount();
+  }
+  $("account").disabled = !!state.account_id;
+  const existing = state.mode === "existing";
+  document.querySelector(`[name=mode][value=${existing ? "existing" : "new"}]`).checked = true;
+  syncMode();
+  $("launch").textContent = state.campaign_id || existing ? "Retry failed or add new ads" : "Create paused campaign";
+  $("activate").hidden = running || activated || !done;
+  $("reset").hidden = running;
+}
+
+async function poll() {
+  try {
+    const state = await api("/api/run?id=" + runId);
+    showRun(state);
+    if (state.status === "running") setTimeout(poll, 2000);
+  } catch (e) { setTimeout(poll, 5000); }
+}
+
+$("launch").onclick = async () => {
+  $("launch").disabled = true;
+  try {
+    const r = await api("/api/launch", {spec:spec(), run_id:runId});
+    if (r.errors) { $("out").innerHTML = errorList(r.errors); $("launch").disabled = false; return; }
+    runId = r.run_id; localStorage.runId = runId; poll();
+  } catch (e) { $("out").innerHTML = errorList([e.message]); $("launch").disabled = false; }
+};
+
+$("activate").onclick = async () => {
+  const level = $("c_budget_level").value === "campaign" ? "for the campaign" : "for each ad set";
+  const question = mode() === "existing"
+    ? "Activate the new ads? In ad sets that are already running, they start delivering and spending from that budget after Meta's review. Paused ad sets and campaigns stay paused."
+    : `Activate this campaign? It will start spending, up to about ${$("c_daily_budget").value || "the set budget"} ${$("cur").textContent} per day ${level}.`;
+  if (!confirm(`Ad account: ${$("account").selectedOptions[0].text}\n\n${question}`)) return;
+  $("activate").disabled = true;
+  try { showRun(await api("/api/activate", {run_id:runId})); }
+  catch (e) { $("out").insertAdjacentHTML("beforeend", errorList([e.message])); }
+  $("activate").disabled = false;
+};
+
+$("reset").onclick = () => { localStorage.removeItem("runId"); location.reload(); };
+
+$("d_cta").innerHTML = '<option value="">Auto (Install for apps, else Learn more)</option>' + opts(CTAS);
+syncObjective();
+$("settingsForm").onsubmit = async e => {
+  e.preventDefault();
+  try {
+    await api("/api/settings", Object.fromEntries(new FormData(e.target)));
+    location.reload();
+  } catch (err) { $("conn").className = "bad"; $("conn").textContent = err.message; }
+};
+api("/api/status").then(s => {
+  $("settings").hidden = !!s.hosted;
+  if (!s.connected) document.querySelector("#settings details").open = true;
+  $("conn").className = s.connected ? "ok" : "bad";
+  $("conn").textContent = s.connected ? "Connected to Meta" : "Not connected. " + s.message;
+  accountList = s.accounts || [];
+  $("account").insertAdjacentHTML("beforeend", accountList.map(a => a.error
+    ? `<option value="${esc(a.id)}" disabled>${esc(a.id)} (no access)</option>`
+    : `<option value="${esc(a.id)}">${esc(a.name)} (${esc(a.id)})</option>`).join(""));
+  const last = accountList.find(a => a.id === localStorage.account && !a.error);
+  if (last) { $("account").value = last.id; pickAccount(); }
+  accountList.filter(a => a.error && s.connected).forEach(a =>
+    $("conn").textContent += `. Account ${a.id}: ${a.error}`);
+  if (localStorage.runId) { runId = localStorage.runId; poll(); }
+});
+</script>
+</body>
+</html>
