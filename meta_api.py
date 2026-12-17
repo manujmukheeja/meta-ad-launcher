@@ -14,7 +14,9 @@ RATE_LIMIT_CODES = {4, 17, 32, 613, 80000, 80004}
 
 
 class MetaError(Exception):
-    pass
+    def __init__(self, message, code=None, subcode=None):
+        super().__init__(message)
+        self.code, self.subcode = code, subcode
 
 
 def _encode(value):
@@ -74,7 +76,8 @@ class MetaClient:
                 detail = err.get("error_user_msg") or err.get("message") or f"HTTP {e.code}"
                 title = err.get("error_user_title")
                 codes = f"code {err.get('code')}/{err.get('error_subcode', '-')}"
-                raise MetaError(f"{path}: {title + ': ' if title else ''}{detail} ({codes})") from None
+                raise MetaError(f"{path}: {title + ': ' if title else ''}{detail} ({codes})",
+                                err.get("code"), err.get("error_subcode")) from None
             except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
                 hint = "" if method == "GET" else \
                     " The request may still have gone through: check Ads Manager before retrying."
@@ -117,7 +120,18 @@ class MetaClient:
                                 {"video_file_chunk": (name, f.read(end - begin))})
                 begin, end = int(res["start_offset"]), int(res["end_offset"])
         self.post(edge, {"upload_phase": "finish", "upload_session_id": session, "title": name})
+        return self.wait_for_video(video_id, name)
 
+    def upload_partnership_video(self, account, media_id, ad_code=None):
+        """Copies a creator's Instagram video into the ad account, which Meta needs
+        before some Instagram videos can be used in a partnership ad."""
+        params = {"source_instagram_media_id": media_id, "is_partnership_ad": True}
+        if ad_code:
+            params["partnership_ad_ad_code"] = ad_code
+        video_id = self.post(f"{account}/advideos", params)["id"]
+        return self.wait_for_video(video_id, f"Instagram post {media_id}")
+
+    def wait_for_video(self, video_id, name):
         for _ in range(180):  # up to 15 minutes
             status = self.get(video_id, fields="status").get("status", {}).get("video_status")
             if status == "ready":

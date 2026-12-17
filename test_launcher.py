@@ -174,6 +174,41 @@ class LoginTests(unittest.TestCase):
         self.assertTrue(server.check_password("b", "a-long-team-password")[0])
 
 
+class InstagramVideoTests(unittest.TestCase):
+    def test_video_is_copied_then_creative_retried(self):
+        class NeedsCopy(launcher.DryRunClient):
+            failed = False
+
+            def post(self, path, params, files=None):
+                if path.endswith("/adcreatives") and not self.failed:
+                    self.failed = True
+                    raise MetaError("Instagram video must be uploaded", 100, 1815279)
+                return super().post(path, params, files)
+
+            def get(self, path, **params):
+                self.calls.append({"endpoint": "GET " + path, "payload": params})
+                if path == "act_1":
+                    return {"business": {"id": "B"}}
+                return {"data": [{"content_id": "777"}]}
+
+        client = NeedsCopy()
+        state = run(client, spec(ALL_TYPES[2]))
+        self.assertEqual(state["ads"]["3"]["step"], "done")
+        copy = next(c for c in client.calls if c["endpoint"].endswith("/advideos"))
+        self.assertEqual(copy["payload"], {"source_instagram_media_id": "777",
+                                           "partnership_ad_ad_code": "CODE"})
+
+    def test_other_errors_are_not_retried(self):
+        class Broken(launcher.DryRunClient):
+            def post(self, path, params, files=None):
+                if path.endswith("/adcreatives"):
+                    raise MetaError("nope", 100, 1)
+                return super().post(path, params, files)
+
+        state = run(Broken(), spec(ALL_TYPES[3]))
+        self.assertEqual(state["ads"]["4"]["error"], "nope")
+
+
 class AccountTests(unittest.TestCase):
     def test_only_listed_accounts(self):
         self.assertEqual(server.for_account({}, "391323574362391")["AD_ACCOUNT_ID"],

@@ -345,9 +345,8 @@ def launch(client, cfg, spec, state, file_path, save, currency, targets=None):
                     entry["step"] = "creating"
                     save(state)
                     if creative_key not in state["creatives"]:
-                        state["creatives"][creative_key] = client.post(
-                            f"{account}/adcreatives",
-                            creative_payload(ad, cfg, media, app))["id"]
+                        state["creatives"][creative_key] = _create_creative(
+                            client, account, cfg, ad, media, app, state["media"])
                     entry["ad_id"] = client.post(f"{account}/ads", {
                         "name": ad["name"].strip(), "adset_id": entry["adset_id"],
                         "creative": {"creative_id": state["creatives"][creative_key]},
@@ -365,6 +364,40 @@ def launch(client, cfg, spec, state, file_path, save, currency, targets=None):
         state["status"], state["error"] = "stopped", str(e)
     save(state)
     return state
+
+
+IG_VIDEO_NOT_ON_FACEBOOK = 1815279
+
+
+def _create_creative(client, account, cfg, ad, media, app, cache):
+    payload = creative_payload(ad, cfg, media, app)
+    try:
+        return client.post(f"{account}/adcreatives", payload)["id"]
+    except MetaError as e:
+        if e.subcode != IG_VIDEO_NOT_ON_FACEBOOK or \
+                ad["type"] not in ("partnership_code", "partnership_post"):
+            raise
+    # Meta wants the creator's Instagram video copied to Facebook first; do that, then retry.
+    code = ad.get("ad_code", "").strip() if ad["type"] == "partnership_code" else None
+    media_id = ad.get("ig_media_id", "").strip() or _media_for_code(client, account, cfg, code)
+    key = f"ig-video:{media_id}"
+    if key not in cache:
+        cache[key] = client.upload_partnership_video(account, media_id, code)
+    return client.post(f"{account}/adcreatives", payload)["id"]
+
+
+def _media_for_code(client, account, cfg, code):
+    """Finds the Instagram post a partnership ad code points to."""
+    business = (client.get(account, fields="business").get("business") or {}).get("id")
+    if not business:
+        raise MetaError("Couldn't find this ad account's business portfolio to look up the "
+                        "ad code. Use the 'Creator post ID' type with the post's media ID")
+    res = client.get(f"{business}/partnership-ads-advertisable-content",
+                     ig_user_id=cfg["IG_USER_ID"], ad_codes=[code], fields="content_id")
+    if not res.get("data"):
+        raise MetaError("Meta couldn't find the post for this ad code. Use the 'Creator post ID' "
+                        "type with the post's media ID instead")
+    return res["data"][0]["content_id"]
 
 
 def _new_adset(client, account, cfg, spec, state, ad, currency):
@@ -422,3 +455,7 @@ class DryRunClient:
 
     def video_thumbnail(self, video_id):
         return "<auto-thumbnail-url>"
+
+    def upload_partnership_video(self, account, media_id, ad_code=None):
+        return self._fake(f"{account}/advideos", {"source_instagram_media_id": media_id,
+                                                  "partnership_ad_ad_code": ad_code})
