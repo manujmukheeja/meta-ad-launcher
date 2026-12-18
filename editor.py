@@ -5,10 +5,13 @@ from meta_api import MetaError
 EDGES = {"campaign": "campaigns", "adset": "adsets", "ad": "ads"}
 FIELDS = {
     "campaign": "id,name,status,effective_status,objective,daily_budget,lifetime_budget,"
-                "bid_strategy,spend_cap,start_time,stop_time",
+                "bid_strategy,spend_cap,start_time,stop_time,buying_type,special_ad_categories,"
+                "budget_remaining,created_time,updated_time",
     "adset": "id,name,status,effective_status,campaign_id,daily_budget,lifetime_budget,"
-             "bid_strategy,bid_amount,optimization_goal,billing_event,start_time,end_time,"
-             "targeting",
+             "bid_strategy,bid_amount,bid_constraints,optimization_goal,billing_event,"
+             "start_time,end_time,targeting,destination_type,promoted_object,attribution_spec,"
+             "daily_min_spend_target,daily_spend_cap,lifetime_min_spend_target,"
+             "lifetime_spend_cap,budget_remaining,learning_stage_info,created_time,updated_time",
     "ad": "id,name,status,effective_status,campaign_id,adset_id,"
           "creative{id,name,thumbnail_url},issues_info",
 }
@@ -26,13 +29,27 @@ SHOWN = {
            "DISAPPROVED", "PREAPPROVED", "PENDING_BILLING_INFO", "IN_PROCESS", "WITH_ISSUES"],
 }
 EDITABLE = {
-    "campaign": {"name", "status", "daily_budget", "lifetime_budget", "spend_cap"},
-    "adset": {"name", "status", "daily_budget", "lifetime_budget", "bid_amount", "end_time",
-              "targeting"},
-    "ad": {"name", "status"},
+    "campaign": {"name", "status", "daily_budget", "lifetime_budget", "spend_cap",
+                 "bid_strategy", "start_time", "stop_time"},
+    "adset": {"name", "status", "daily_budget", "lifetime_budget", "bid_amount", "bid_strategy",
+              "bid_constraints", "start_time", "end_time", "targeting",
+              "daily_min_spend_target", "daily_spend_cap", "lifetime_min_spend_target",
+              "lifetime_spend_cap"},
+    # copy: new text/link/button for the ad's creative. creative_id: switch to another creative.
+    "ad": {"name", "status", "copy", "creative_id"},
 }
-MONEY = {"daily_budget", "lifetime_budget", "spend_cap", "bid_amount"}
-STATUSES = {"ACTIVE", "PAUSED", "ARCHIVED"}
+MONEY = {"daily_budget", "lifetime_budget", "spend_cap", "bid_amount", "daily_min_spend_target",
+         "daily_spend_cap", "lifetime_min_spend_target", "lifetime_spend_cap"}
+STATUSES = {"ACTIVE", "PAUSED", "ARCHIVED", "DELETED"}
+BID_STRATEGIES = {"LOWEST_COST_WITHOUT_CAP", "LOWEST_COST_WITH_BID_CAP", "COST_CAP",
+                  "LOWEST_COST_WITH_MIN_ROAS"}
+COPY_KEYS = {"primary_text", "headline", "description", "link", "cta", "url_tags"}
+CTAS = {"INSTALL_MOBILE_APP", "USE_APP", "PLAY_GAME", "SHOP_NOW", "ORDER_NOW", "BUY_NOW",
+        "LEARN_MORE", "SIGN_UP", "DOWNLOAD", "BOOK_TRAVEL", "GET_OFFER", "SUBSCRIBE",
+        "CONTACT_US", "APPLY_NOW", "GET_QUOTE", "WATCH_MORE", "SEE_MENU", "NO_BUTTON"}
+CREATIVE_FIELDS = ("id,name,object_story_spec,asset_feed_spec,url_tags,object_story_id,"
+                   "effective_object_story_id,source_instagram_media_id,object_type,"
+                   "degrees_of_freedom_spec,thumbnail_url,instagram_permalink_url")
 DATE_PRESETS = {"today", "yesterday", "last_7d", "last_14d", "last_30d", "this_month",
                 "last_month", "maximum"}
 COPY_ID = {"campaign": "copied_campaign_id", "adset": "copied_adset_id", "ad": "copied_ad_id"}
@@ -131,19 +148,44 @@ def check(change):
     if "name" in fields and not str(fields["name"]).strip():
         return "Name can't be empty"
     if "status" in fields and fields["status"] not in STATUSES:
-        return "Status must be Active, Paused or Archived"
+        return "Status must be Active, Paused, Archived or Deleted"
     for key in MONEY & set(fields):
+        if fields[key] in (None, "") and key in ("daily_min_spend_target", "daily_spend_cap",
+                                                  "lifetime_min_spend_target",
+                                                  "lifetime_spend_cap", "spend_cap"):
+            continue  # blank removes the limit
         try:
             if float(fields[key]) <= 0:
                 return f"{key.replace('_', ' ').capitalize()} must be above 0"
         except (TypeError, ValueError):
             return f"{key.replace('_', ' ').capitalize()} must be a number"
+    if "bid_strategy" in fields and fields["bid_strategy"] not in BID_STRATEGIES:
+        return "Unknown bid strategy"
+    roas = (fields.get("bid_constraints") or {}).get("roas_average_floor")
+    if "bid_constraints" in fields and not (isinstance(roas, int) and roas > 0):
+        return "Minimum ROAS must be above 0"
+    copy = fields.get("copy")
+    if copy is not None:
+        if not isinstance(copy, dict) or not copy or set(copy) - COPY_KEYS:
+            return "Ad text change is malformed"
+        if "cta" in copy and copy["cta"] not in CTAS:
+            return "Unknown call to action button"
+        if "link" in copy and not str(copy["link"]).startswith(("http://", "https://")):
+            return "Link must start with https://"
+        if any(k in copy and not str(copy[k]).strip() for k in ("primary_text", "link")):
+            return "Primary text and link can't be empty"
+    if "creative_id" in fields and not str(fields["creative_id"]).isdigit():
+        return "Creative ID must be a number"
     t = fields.get("targeting")
     if t is not None:
         if not isinstance(t, dict):
             return "Targeting is malformed"
         if not 13 <= int(t.get("age_min", 18)) <= int(t.get("age_max", 65)) <= 65:
             return "Ages must be within 13 to 65"
+        if not (t.get("geo_locations") or {}):
+            return "Targeting needs at least one location"
+        if set(t.get("genders") or []) - {1, 2}:
+            return "Genders must be all, men or women"
     return None
 
 
@@ -178,7 +220,7 @@ def apply(client, account_id, currency, changes, state, save):
                 if problems[key]:
                     raise MetaError(problems[key])
                 if change["op"] == "update":
-                    client.post(change["id"], _fields(change["fields"], currency))
+                    _update(client, account_id, change, currency, result)
                 else:
                     result["new_id"] = _copy(client, change)
                 result["ok"] = True
@@ -186,6 +228,8 @@ def apply(client, account_id, currency, changes, state, save):
                 result["error"] = str(e)
             state["results"][key] = result
             save(state)
+        state["fresh"] = refresh(client, [c for c in changes
+                                          if state["results"].get(c["key"], {}).get("ok")])
         state["status"] = "finished"
     except Exception as e:
         state["status"], state["error"] = "stopped", str(e)
@@ -193,9 +237,190 @@ def apply(client, account_id, currency, changes, state, save):
     return state
 
 
+def _update(client, account_id, change, currency, result):
+    fields = dict(change["fields"])
+    copy, creative_id = fields.pop("copy", None), fields.pop("creative_id", None)
+    if copy:
+        creative_id = edit_creative(client, account_id, change["id"], copy)
+        result["creative_id"] = creative_id
+    if creative_id:
+        fields["creative"] = {"creative_id": str(creative_id)}
+    if fields:
+        client.post(change["id"], _fields(fields, currency))
+
+
+def refresh(client, changes):
+    """Meta's current copy of everything just changed, so the grid shows what Meta saved."""
+    out = {}
+    for level in EDGES:
+        ids = sorted({c["id"] for c in changes if c["level"] == level and c["op"] == "update"})
+        for start in range(0, len(ids), 50):
+            try:
+                res = client.get("", ids=",".join(ids[start:start + 50]), fields=FIELDS[level])
+                out.update({i: {"level": level, "row": row} for i, row in res.items()
+                            if isinstance(row, dict) and row.get("id")})
+            except MetaError:
+                pass  # the edit itself worked; a later download shows it
+    return out
+
+
+# ---- Ad text and links: creatives can't be changed, so a changed copy is made ----
+
+def creatives(client, account_id, ad_ids):
+    """The text, link and button of each ad, and whether the editor can change them."""
+    out = {}
+    ids = sorted({str(i) for i in ad_ids if str(i).isdigit()})
+    for start in range(0, len(ids), 50):
+        res = client.get("", ids=",".join(ids[start:start + 50]),
+                         fields=f"account_id,creative{{{CREATIVE_FIELDS}}}")
+        for ad_id, ad in res.items():
+            if ad.get("account_id") != account_id:
+                continue
+            out[ad_id] = read_copy(ad.get("creative") or {})
+    return out
+
+
+def _first(items, key):
+    items = items or []
+    return (items[0] or {}).get(key, "") if items else ""
+
+
+def read_copy(c):
+    oss, afs = c.get("object_story_spec") or {}, c.get("asset_feed_spec")
+    out = {"creative_id": c.get("id"), "creative_name": c.get("name", ""),
+           "url_tags": c.get("url_tags", ""), "thumbnail": c.get("thumbnail_url", ""),
+           "permalink": c.get("instagram_permalink_url", ""), "editable": True, "note": ""}
+    if afs:
+        out.update(kind="asset_feed",
+                   primary_text=_first(afs.get("bodies"), "text"),
+                   headline=_first(afs.get("titles"), "text"),
+                   description=_first(afs.get("descriptions"), "text"),
+                   link=_first(afs.get("link_urls"), "website_url"),
+                   cta=(afs.get("call_to_action_types") or [""])[0])
+        more = max(len(afs.get(k) or []) for k in ("bodies", "titles", "descriptions"))
+        if more > 1:
+            out["note"] = f"This ad has {more} text options; edits change the first one."
+    elif oss.get("link_data") or oss.get("video_data"):
+        d = oss.get("link_data") or oss["video_data"]
+        cta = d.get("call_to_action") or {}
+        video = "video_data" in oss
+        out.update(kind="video" if video else "link",
+                   primary_text=d.get("message", ""),
+                   headline=d.get("title" if video else "name", ""),
+                   description=d.get("link_description" if video else "description", ""),
+                   link=(cta.get("value") or {}).get("link") or d.get("link", ""),
+                   cta=cta.get("type", ""))
+        if oss.get("link_data", {}).get("child_attachments"):
+            out.update(editable=False, note="Carousel ads can't be edited here yet.")
+    else:
+        out.update(kind="post", primary_text="", headline="", description="", link="", cta="",
+                   editable=False,
+                   note="This ad uses an existing post (or a partnership ad code), so its text "
+                        "can't be changed. Only the URL parameters can.")
+    return out
+
+
+def _clean_media(d):
+    """Meta returns both a picture URL and its hash; sending both back is refused."""
+    if d.get("image_hash"):
+        d.pop("picture", None)
+        d.pop("image_url", None)
+    return d
+
+
+def build_creative(c, copy):
+    """A new creative: the old one with the changed text, link, button or URL parameters."""
+    oss = json_copy(c.get("object_story_spec"))
+    afs = json_copy(c.get("asset_feed_spec"))
+    info = read_copy(c)
+    if set(copy) - {"url_tags"} and not info["editable"]:
+        raise MetaError(info["note"])
+    out = {"name": (c.get("name") or "Creative") [:90] + " (edited)"}
+    if afs:
+        def first(key, field, value):
+            items = afs.setdefault(key, [{}])
+            items[0] = {**(items[0] if items else {}), field: value}
+        for k, (key, field) in {"primary_text": ("bodies", "text"),
+                                "headline": ("titles", "text"),
+                                "description": ("descriptions", "text"),
+                                "link": ("link_urls", "website_url")}.items():
+            if k in copy:
+                first(key, field, copy[k])
+        if "cta" in copy:
+            afs["call_to_action_types"] = [copy["cta"]]
+        for img in afs.get("images") or []:
+            if img.get("hash"):
+                img.pop("url", None)
+        for vid in afs.get("videos") or []:
+            if vid.get("thumbnail_hash"):
+                vid.pop("thumbnail_url", None)
+        out["asset_feed_spec"] = afs
+    if oss:
+        if oss.get("link_data") or oss.get("video_data"):
+            video = "video_data" in oss
+            d = _clean_media(oss["video_data" if video else "link_data"])
+            names = {"primary_text": "message", "headline": "title" if video else "name",
+                     "description": "link_description" if video else "description"}
+            for k, field in names.items():
+                if k in copy:
+                    d[field] = copy[k]
+            cta = d.get("call_to_action")
+            if "cta" in copy:
+                if copy["cta"] == "NO_BUTTON":
+                    d.pop("call_to_action", None)
+                else:
+                    cta = d["call_to_action"] = {**(cta or {}), "type": copy["cta"]}
+            if "link" in copy:
+                if not video:
+                    d["link"] = copy["link"]
+                if d.get("call_to_action"):
+                    d["call_to_action"]["value"] = {**(d["call_to_action"].get("value") or {}),
+                                                    "link": copy["link"]}
+        out["object_story_spec"] = oss
+    elif c.get("object_story_id") or c.get("effective_object_story_id"):
+        out["object_story_id"] = c.get("object_story_id") or c["effective_object_story_id"]
+    if c.get("source_instagram_media_id") and not oss:
+        out["source_instagram_media_id"] = c["source_instagram_media_id"]
+        out.pop("object_story_id", None)
+    for key in ("degrees_of_freedom_spec",):
+        if c.get(key):
+            out[key] = c[key]
+    out["url_tags"] = copy.get("url_tags", c.get("url_tags", ""))
+    if not out["url_tags"]:
+        out.pop("url_tags")
+    return out
+
+
+def json_copy(value):
+    import json
+    return json.loads(json.dumps(value)) if value else value
+
+
+def edit_creative(client, account_id, ad_id, copy):
+    """Makes the changed creative and returns its ID. The ad then switches to it, which sends
+    the ad to review again."""
+    ad = client.get(ad_id, fields=f"creative{{{CREATIVE_FIELDS}}}")
+    c = ad.get("creative") or {}
+    if not c.get("id"):
+        raise MetaError("Couldn't read this ad's creative")
+    payload = build_creative(c, copy)
+    try:  # keep the partnership (branded content) settings of a creator ad
+        extra = client.get(c["id"], fields="facebook_branded_content,instagram_branded_content")
+        for key in ("facebook_branded_content", "instagram_branded_content"):
+            if extra.get(key):
+                payload[key] = extra[key]
+    except MetaError:
+        pass
+    return client.post(f"act_{account_id}/adcreatives", payload)["id"]
+
+
 def _fields(fields, currency):
     out = dict(fields)
     for key in MONEY & set(out):
+        if out[key] in (None, ""):
+            # Meta's ways of removing a limit: the largest value for spend_cap, 0 otherwise.
+            out[key] = 922337203685478 if key == "spend_cap" else 0
+            continue
         out[key] = int(round(float(out[key]) * factor(currency)))
     if "name" in out:
         out["name"] = out["name"].strip()

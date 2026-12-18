@@ -213,6 +213,50 @@ class TokenTests(unittest.TestCase):
             server.admin_save({"accounts": ["act_abc"]})
 
 
+class AdCopyTests(unittest.TestCase):
+    LINK = {"id": "1", "name": "C", "url_tags": "a=1", "object_story_spec": {"page_id": "2", "link_data": {
+        "image_hash": "h", "picture": "p", "message": "old", "name": "H", "link": "https://a.com",
+        "call_to_action": {"type": "SHOP_NOW", "value": {"link": "https://a.com"}}}}}
+
+    def test_link_ad_rebuilt_with_changes(self):
+        out = editor.build_creative(self.LINK, {"primary_text": "new", "link": "https://b.com",
+                                                "cta": "LEARN_MORE", "url_tags": "b=2"})
+        d = out["object_story_spec"]["link_data"]
+        self.assertEqual((d["message"], d["link"], d["call_to_action"]),
+                         ("new", "https://b.com", {"type": "LEARN_MORE", "value": {"link": "https://b.com"}}))
+        self.assertNotIn("picture", d)  # Meta refuses both picture and hash
+        self.assertEqual(out["url_tags"], "b=2")
+        self.assertEqual(self.LINK["object_story_spec"]["link_data"]["message"], "old")
+
+    def test_existing_post_allows_only_url_tags(self):
+        post = {"id": "1", "object_story_id": "1_2"}
+        self.assertFalse(editor.read_copy(post)["editable"])
+        with self.assertRaises(MetaError):
+            editor.build_creative(post, {"headline": "x"})
+        self.assertEqual(editor.build_creative(post, {"url_tags": "x=1"})["object_story_id"], "1_2")
+
+    def test_asset_feed_first_text_changes(self):
+        c = {"id": "1", "asset_feed_spec": {"bodies": [{"text": "a"}, {"text": "b"}],
+                                            "images": [{"hash": "h", "url": "u"}]}}
+        self.assertIn("2 text options", editor.read_copy(c)["note"])
+        afs = editor.build_creative(c, {"primary_text": "z"})["asset_feed_spec"]
+        self.assertEqual(afs["bodies"], [{"text": "z"}, {"text": "b"}])
+        self.assertNotIn("url", afs["images"][0])
+
+    def test_checks_for_new_settings(self):
+        ok = {"level": "adset", "op": "update", "id": "1"}
+        self.assertIsNone(editor.check({**ok, "fields": {"bid_strategy": "COST_CAP", "bid_amount": 5}}))
+        self.assertIn("bid strategy", editor.check({**ok, "fields": {"bid_strategy": "X"}}))
+        self.assertIn("ROAS", editor.check({**ok, "fields": {"bid_constraints": {"roas_average_floor": 0}}}))
+        self.assertIsNone(editor.check({**ok, "fields": {"daily_spend_cap": ""}}))
+        self.assertIn("location", editor.check({**ok, "fields": {"targeting": {"geo_locations": {}}}}))
+        ad = {"level": "ad", "op": "update", "id": "1"}
+        self.assertIn("https", editor.check({**ad, "fields": {"copy": {"link": "a.com"}}}))
+        self.assertIsNone(editor.check({**ad, "fields": {"status": "DELETED"}}))
+        self.assertEqual(editor._fields({"spend_cap": "", "daily_spend_cap": ""}, "INR"),
+                         {"spend_cap": 922337203685478, "daily_spend_cap": 0})
+
+
 class LoginTests(unittest.TestCase):
     def setUp(self):
         server.TEAM_PASSWORD = "a-long-team-password"

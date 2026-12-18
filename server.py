@@ -631,6 +631,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, start_launch(body["spec"], body.get("run_id")))
             if self.path == "/api/editor/download":
                 return self.send(200, start_download(body))
+            if self.path == "/api/editor/creatives":
+                cfg = for_account(load_config(), body.get("account"))
+                return self.send(200, editor.creatives(
+                    make_client(cfg, retries=1), cfg["AD_ACCOUNT_ID"], (body.get("ad_ids") or [])[:1000]))
+            if self.path == "/api/editor/audiences":
+                cfg = for_account(load_config(), body.get("account"))
+                return self.send(200, make_client(cfg, retries=1).get_all(
+                    f"act_{cfg['AD_ACCOUNT_ID']}/customaudiences", page_size=500,
+                    fields="id,name,subtype,approximate_count_lower_bound"))
             if self.path == "/api/editor/apply":
                 return self.send(200, start_edits(body))
             if self.path == "/api/activate":

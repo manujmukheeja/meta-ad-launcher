@@ -54,19 +54,33 @@ The **Bulk editor** tab works like Google Ads Editor:
    their spend, installs and other numbers for the chosen dates. **Live only** (the default)
    skips paused objects, and **Campaign name contains** downloads just the matching campaigns.
    Both make big accounts much faster.
-2. Edit in the grid: names, status, budgets, bid caps, countries, ages and end dates. Edited
-   cells turn yellow. Use the sidebar to narrow to one campaign or ad set.
-3. Select rows (shift-click for a range) to bulk edit: activate, pause, archive, set or change
-   budgets by %, find and replace in names, add a prefix or suffix, or duplicate into another
-   campaign or ad set. Copies are created paused.
-4. **Review and post** lists every change with before and after values, flags problems and
-   budget increases, and sends them to Meta. Failed changes stay listed with Meta's reason.
+2. Edit in the grid, or press **⋯** on any row to open all of its settings. Edited values turn
+   yellow. Use the sidebar to narrow to one campaign or ad set.
+   - **Campaigns:** name, status, budget, bid strategy, spending limit, start and end.
+   - **Ad sets:** name, status, budget, bid strategy, bid cap or cost goal, minimum ROAS, ad set
+     minimum and maximum spend, start and end, countries, ages, gender, custom audiences to
+     include or exclude (pick them by name), Advantage+ audience, and placements.
+   - **Ads:** name, status, primary text, headline, description, link, button, URL parameters,
+     or switching to another creative. Press **Load ad text** first. Meta doesn't allow
+     changing a creative, so the editor makes a changed copy and points the ad at it; the ad
+     is reviewed again and its learning restarts. Ads that use an existing post or a
+     partnership ad code only allow URL parameters to change.
+3. Select rows (shift-click for a range) to bulk edit: activate, pause, archive or delete; set
+   any setting on all of them at once; raise or lower budgets by %; find and replace in names or
+   ad text; add a prefix or suffix; duplicate into another campaign or ad set, optionally pausing
+   the originals to move them. Copies are created paused.
+4. **Review and post** lists every change with before and after values. It blocks mistakes such
+   as a bid cap strategy without an amount, end before start, or no location, and warns about
+   deletions, budget jumps, new creatives and changes that restart learning. Failed changes stay
+   listed with Meta's reason; **Edit** reopens the item.
 
 Edits are kept in your browser until posted, so closing the page loses nothing. Undo and redo
-work with Cmd+Z and Shift+Cmd+Z. **Export CSV** downloads the grid; edit it in a spreadsheet and
-**Import edits** to bring the changes back (rows are matched by `id`).
+work with Cmd+Z and Shift+Cmd+Z. **Export CSV** downloads every setting of the rows in view;
+edit it in a spreadsheet and **Import edits** to bring the changes back (rows are matched by `id`).
 
-Not in the editor: changing an ad's creative, placements, audiences and bid strategy.
+Not in the editor yet: changing objective or optimization goal (Meta mostly refuses these on
+live campaigns), switching between campaign and ad set budgets, carousel ad text, and creating
+brand-new ads (use the Launch tab's "Add creatives to existing ad sets").
 
 ## Partnership ads
 

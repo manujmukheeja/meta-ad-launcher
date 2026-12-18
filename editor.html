@@ -72,6 +72,28 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 .notice{padding:10px 12px;border-radius:9px;margin:8px 0;background:var(--accent-soft)}
 .notice.bad{background:var(--bad-soft)}.notice.warn{background:var(--edit)}
 .old{text-decoration:line-through;color:var(--muted)}
+dialog.side{margin:0 0 0 auto;height:100vh;max-height:100vh;width:min(480px,100vw);border-radius:0;border-width:0 0 0 1px;display:flex;flex-direction:column}
+dialog.side:not([open]){display:none}
+dialog.side .dbody{max-height:none;flex:1}
+.pf{display:block;margin:0 0 12px;font-size:12px;font-weight:600;color:var(--muted)}
+.pf>span{display:block;margin-bottom:4px}
+.pf input,.pf select,.pf textarea{width:100%;font-weight:400;color:var(--text)}
+.pf select[data-addaud]{margin-top:6px}
+.pf small{display:block;font-weight:400;margin-top:3px}
+.pf.edited input,.pf.edited select,.pf.edited textarea{background:var(--edit);border-color:var(--edit-line)}
+.pf a{font-weight:400}
+.small{font-size:12px;font-weight:400;margin-top:4px}
+#panel h3{font-size:13px;margin:18px 0 10px;padding-top:12px;border-top:1px solid var(--line)}
+#panel h3:first-of-type{border-top:0;padding-top:0;margin-top:4px}
+#panel dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0}#panel dt{color:var(--muted)}#panel dd{margin:0;word-break:break-all}
+.pthumb{max-width:100%;max-height:220px;border-radius:8px;display:block;margin-bottom:12px}
+button.open{border:0;background:none;padding:2px 6px;color:var(--muted);font-size:15px;line-height:1}
+button.danger:hover:not(:disabled){border-color:var(--bad);color:var(--bad)}
+td input.wide{min-width:220px}
+.bulk input[type=checkbox],td input[type=checkbox]{width:auto;min-width:0}
+td select{min-width:96px}
+#moveWrap{display:flex;gap:4px;align-items:center;white-space:nowrap}
+#setWrap input,#setWrap select{width:150px}
 kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;font-size:11px}
 [hidden]{display:none!important}
 </style>
@@ -103,20 +125,28 @@ kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;paddi
       <span id="scope" class="muted"></span>
       <span style="margin-left:auto"></span>
       <label class="muted" style="cursor:pointer">Import edits (CSV)<input type="file" id="import" accept=".csv" hidden></label>
+      <button id="loadCopy" title="Reads the text, link and button of the ads in view so you can edit them" hidden>Load ad text</button>
       <button id="export">Export CSV</button>
     </div>
     <div class="bulk" id="bulk" hidden>
       <b id="selCount"></b>
-      <div class="grp"><button data-status="ACTIVE">Activate</button><button data-status="PAUSED">Pause</button><button data-status="ARCHIVED">Archive</button></div>
+      <div class="grp"><button data-status="ACTIVE">Activate</button><button data-status="PAUSED">Pause</button><button data-status="ARCHIVED">Archive</button><button data-status="DELETED" class="danger">Delete</button></div>
       <div class="grp" id="budgetTools"><select id="budgetMode"><option value="set">Set budget to</option><option value="up">Increase budget %</option><option value="down">Decrease budget %</option></select><input id="budgetValue" type="number" step="any" min="0"><button id="budgetApply">Apply</button></div>
-      <div class="grp"><input id="find" placeholder="Find in name"><input id="replace" placeholder="Replace with"><button id="replaceApply">Replace</button></div>
+      <div class="grp"><select id="setField" aria-label="Setting to change"></select><span id="setWrap"></span><button id="setApply">Set</button></div>
+      <div class="grp"><select id="findField" aria-label="Where to find"></select><input id="find" placeholder="Find"><input id="replace" placeholder="Replace with"><button id="replaceApply">Replace</button></div>
       <div class="grp"><input id="affix" placeholder="Text"><button data-affix="pre">Add prefix</button><button data-affix="suf">Add suffix</button></div>
-      <div class="grp" style="border:0"><select id="copyTo"></select><button id="copyApply">Duplicate</button><button id="revertSel">Revert</button><button id="clearSel" title="Clear selection">✕</button></div>
+      <div class="grp" style="border:0"><select id="copyTo"></select><label id="moveWrap" class="muted" title="Pauses the originals after copying, so this works as a move"><input type="checkbox" id="move"> pause originals</label><button id="copyApply">Duplicate</button><button id="revertSel">Revert</button><button id="clearSel" title="Clear selection">✕</button></div>
     </div>
     <div class="gridwrap" id="gridwrap"><div class="empty" id="empty"><b>Choose an ad account and press "Get latest from Meta"</b>Your edits stay on this computer until you review and post them, just like Google Ads Editor.<br><br>On a big account, start with <b>Live only</b>, or type part of a campaign name to download just those campaigns.</div><table id="grid" hidden></table></div>
     <div class="foot"><span id="footInfo"></span><span style="margin-left:auto">Tips: shift-click to select a range · <kbd>Cmd</kbd>+<kbd>Z</kbd> undo · edited cells are yellow</span></div>
   </section>
 </div>
+
+<dialog id="panel" class="side">
+  <div class="dhead"><h2 id="pTitle"></h2><button id="pClose">Close</button></div>
+  <div class="dbody" id="pBody"></div><div id="pNote" class="muted" style="padding:0 20px"></div>
+  <div class="dfoot"><span class="muted" style="margin-right:auto">Changes wait in the editor until you review and post.</span><button onclick="document.getElementById('panel').close();openReview()" class="primary">Review and post</button></div>
+</dialog>
 
 <dialog id="dlg">
   <div class="dhead"><h2 id="dTitle">Review changes</h2><button id="dClose">Close</button></div>
@@ -149,40 +179,106 @@ const budgetField = row => row.lifetime_budget && !row.daily_budget ? "lifetime_
 const isoFix = s => s ? s.replace(/([+-]\d\d)(\d\d)$/, "$1:$2") : s;
 function toLocal(iso) {
   if (!iso) return "";
-  const d = new Date(isoFix(iso)); if (isNaN(d)) return "";
+  const d = new Date(isoFix(iso)); if (isNaN(d) || d.getFullYear() < 1980) return "";
   const p = n => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
+
+// Every setting the editor can change, how it looks and where Meta keeps it.
+const BIDS = {LOWEST_COST_WITHOUT_CAP:"Highest volume (no cap)", COST_CAP:"Cost per result goal", LOWEST_COST_WITH_BID_CAP:"Bid cap", LOWEST_COST_WITH_MIN_ROAS:"ROAS goal"};
+const CTA = ["INSTALL_MOBILE_APP","USE_APP","PLAY_GAME","SHOP_NOW","ORDER_NOW","BUY_NOW","LEARN_MORE","SIGN_UP","DOWNLOAD","GET_OFFER","BOOK_TRAVEL","SUBSCRIBE","CONTACT_US","APPLY_NOW","GET_QUOTE","WATCH_MORE","SEE_MENU","NO_BUTTON"];
+const PLATFORMS = ["facebook","instagram","messenger","audience_network","threads"];
+const PLACE = {"":"Automatic (Advantage+ placements)", "facebook":"Facebook only", "instagram":"Instagram only", "facebook,instagram":"Facebook + Instagram",
+  "facebook,instagram,audience_network":"Facebook + Instagram + Audience Network", "facebook,instagram,messenger,audience_network":"Facebook + Instagram + Messenger + Audience Network"};
+const F = {
+  name:{label:"Name", type:"text"},
+  status:{label:"Status", type:"select", opts:{ACTIVE:"Active", PAUSED:"Paused", ARCHIVED:"Archived"}},
+  budget:{label:"Budget", type:"money", hint:"Daily or lifetime, as the item already has"},
+  bid_strategy:{label:"Bid strategy", type:"select", opts:BIDS},
+  spend_cap:{label:"Campaign spending limit", type:"money", blank:true, hint:"Leave blank for no limit"},
+  bid_amount:{label:"Bid cap / cost per result goal", type:"money", blank:true, hint:"Needed for Bid cap and Cost per result goal"},
+  roas_floor:{label:"Minimum ROAS", type:"number", hint:"For ROAS goal, e.g. 1.5"},
+  min_spend:{label:"Ad set minimum spend", type:"money", blank:true, hint:"Ad set spend limits work with campaign budget. Blank = none"},
+  max_spend:{label:"Ad set maximum spend", type:"money", blank:true, hint:"Blank = none"},
+  start_time:{label:"Start", type:"date"},
+  end_time:{label:"End", type:"date"},
+  stop_time:{label:"End", type:"date"},
+  countries:{label:"Countries", type:"text", ph:"IN, AE", hint:"2-letter codes, comma separated. Replaces the country list; regions and cities are kept"},
+  age_min:{label:"Age from", type:"age"},
+  age_max:{label:"Age to", type:"age"},
+  genders:{label:"Gender", type:"select", opts:{"":"All", "1":"Men", "2":"Women"}},
+  audiences_in:{label:"Custom audiences to include", type:"aud", hint:"Audience IDs, comma separated"},
+  audiences_out:{label:"Custom audiences to exclude", type:"aud", hint:"Audience IDs, comma separated"},
+  advantage_audience:{label:"Advantage+ audience", type:"select", opts:{"":"Not set", "1":"On", "0":"Off"}},
+  placements:{label:"Placements", type:"select", opts:PLACE, hint:"Picking platforms keeps any positions already chosen on them"},
+  primary_text:{label:"Primary text", type:"textarea", copy:true},
+  headline:{label:"Headline", type:"text", copy:true},
+  description:{label:"Description", type:"text", copy:true},
+  link:{label:"Link", type:"text", copy:true, ph:"https://"},
+  cta:{label:"Button", type:"select", copy:true, opts:Object.fromEntries(CTA.map(c => [c, NICE(c)]))},
+  url_tags:{label:"URL parameters", type:"text", copy:true, ph:"utm_source=meta&utm_campaign={{campaign.name}}"},
+  creative_id:{label:"Switch to creative ID", type:"text", hint:"Point the ad at another creative in this account"},
+};
+const SECTIONS = {
+  campaign: [["Basics", ["name","status"]], ["Budget and bidding", ["budget","bid_strategy","spend_cap"]], ["Schedule", ["start_time","stop_time"]]],
+  adset: [["Basics", ["name","status"]], ["Budget and bidding", ["budget","bid_strategy","bid_amount","roas_floor","min_spend","max_spend"]], ["Schedule", ["start_time","end_time"]],
+          ["Audience", ["countries","age_min","age_max","genders","audiences_in","audiences_out","advantage_audience"]], ["Placements", ["placements"]]],
+  ad: [["Basics", ["name","status"]], ["Ad text and link", ["primary_text","headline","description","link","cta","url_tags"]], ["Creative", ["creative_id"]]],
+};
+const fieldsOf = lvl => SECTIONS[lvl].flatMap(([, f]) => f);
+const DATES = ["start_time","end_time","stop_time"], TARGET = ["countries","age_min","age_max","genders","audiences_in","audiences_out","advantage_audience","placements"];
+const COPYF = ["primary_text","headline","description","link","cta","url_tags"];
+const limitPrefix = row => byId.campaign?.[row.campaign_id]?.lifetime_budget || row.lifetime_spend_cap || row.lifetime_min_spend_target ? "lifetime_" : "daily_";
+const order = (a, b) => PLATFORMS.indexOf(a) - PLATFORMS.indexOf(b);
+
 function base(lvl, row, field) {
-  const t = row.targeting || {};
+  const t = row.targeting || {}, c = data.copy?.[row.id];
+  const m = v => v === undefined || v === null || v === "" || Number(v) === 0 ? null : Number(v) / data.factor;
   switch (field) {
     case "budget": { const f = budgetField(row); return f ? Number(row[f]) / data.factor : null; }
-    case "bid_amount": return row.bid_amount ? Number(row.bid_amount) / data.factor : null;
+    case "bid_amount": return m(row.bid_amount);
+    case "spend_cap": return row.spend_cap && Number(row.spend_cap) < 9e14 ? m(row.spend_cap) : null;
+    case "min_spend": return m(row[limitPrefix(row) + "min_spend_target"]);
+    case "max_spend": return m(row[limitPrefix(row) + "spend_cap"]);
+    case "roas_floor": return row.bid_constraints?.roas_average_floor ? row.bid_constraints.roas_average_floor / 10000 : null;
     case "countries": return (t.geo_locations?.countries || []).join(", ");
     case "age_min": return t.age_min ?? null;
     case "age_max": return t.age_max ?? null;
-    case "end_time": return toLocal(row.end_time);
-    default: return row[field] ?? null;
+    case "genders": return (t.genders || []).length === 1 ? String(t.genders[0]) : "";
+    case "audiences_in": return (t.custom_audiences || []).map(a => a.id).join(", ");
+    case "audiences_out": return (t.excluded_custom_audiences || []).map(a => a.id).join(", ");
+    case "advantage_audience": { const a = t.targeting_automation?.advantage_audience; return a === undefined ? "" : String(a); }
+    case "placements": return [...(t.publisher_platforms || [])].sort(order).join(",");
+    case "start_time": case "end_time": case "stop_time": return toLocal(row[field]);
+    case "creative_id": return row.creative?.id || "";
+    default: return COPYF.includes(field) ? (c ? c[field] ?? "" : null) : row[field] ?? null;
   }
 }
 const edited = (lvl, id, field) => edits[key(lvl, id)]?.[field] !== undefined;
 const value = (lvl, row, field) => edited(lvl, row.id, field) ? edits[key(lvl, row.id)][field] : base(lvl, row, field);
 const same = (a, b) => String(a ?? "").trim() === String(b ?? "").trim() || (a !== "" && b !== null && b !== "" && Number(a) === Number(b) && !isNaN(Number(a)));
+// Ad text needs the ad's creative loaded; posts and partnership codes only allow URL parameters.
+function canEdit(lvl, row, field) {
+  if (!F[field]?.copy) return true;
+  const c = data.copy?.[row.id]; if (!c) return false;
+  return field === "url_tags" || c.editable;
+}
 
 function setEdit(lvl, id, field, v, record = true) {
-  const row = byId[lvl][id]; if (!row) return;
+  const row = byId[lvl][id]; if (!row || !canEdit(lvl, row, field)) return false;
   if (record) snapshot();
   const k = key(lvl, id);
   if (same(v, base(lvl, row, field))) { if (edits[k]) { delete edits[k][field]; if (!Object.keys(edits[k]).length) delete edits[k]; } }
   else (edits[k] ||= {})[field] = v;
   delete results[k];
+  return true;
 }
 function snapshot() { history.push(JSON.stringify({edits, copies})); if (history.length > 200) history.shift(); future = []; }
 function restore(json) { ({edits, copies} = JSON.parse(json)); save(); render(); }
 $("undo").onclick = () => { if (!history.length) return; future.push(JSON.stringify({edits, copies})); restore(history.pop()); };
 $("redo").onclick = () => { if (!future.length) return; history.push(JSON.stringify({edits, copies})); restore(future.pop()); };
 document.addEventListener("keydown", e => {
-  if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || ["INPUT","TEXTAREA"].includes(document.activeElement.tagName)) return;
+  if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || ["INPUT","TEXTAREA","SELECT"].includes(document.activeElement.tagName)) return;
   e.preventDefault(); (e.shiftKey ? $("redo") : $("undo")).onclick();
 });
 
@@ -195,6 +291,31 @@ function updateCount() {
   const n = Object.keys(edits).length + copies.length;
   $("count").hidden = !n; $("count").textContent = n;
   $("undo").disabled = !history.length; $("redo").disabled = !future.length;
+}
+
+// ---- Ad text: loaded on demand, because it means reading every creative ----
+async function ensureCopy(ids) {
+  data.copy ||= {};
+  const need = [...new Set(ids)].filter(id => !data.copy[id]);
+  for (let i = 0; i < need.length; i += 200) {
+    $("footInfo").textContent = `Loading ad text ${Math.min(i + 200, need.length)} of ${need.length}…`;
+    Object.assign(data.copy, await api("/api/editor/creatives", {account: account(), ad_ids: need.slice(i, i + 200)}));
+  }
+  if (need.length) { saveData(); render(); }
+}
+
+// ---- Inputs, shared by the grid, the settings panel and bulk "Set" ----
+function input(f, v, attrs) {
+  const d = F[f], val = v ?? "";
+  if (d.type === "select") {
+    const o = {...d.opts}; if (val !== "" && !(val in o)) o[val] = val === "DELETED" ? "Deleted" : NICE(val);
+    return `<select ${attrs}>${Object.entries(o).map(([k, t]) => `<option value="${esc(k)}"${String(k) === String(val) ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
+  }
+  if (d.type === "textarea") return `<textarea ${attrs} rows="4">${esc(val)}</textarea>`;
+  if (d.type === "money" || d.type === "number") return `<input class="money" type="number" step="any" min="0" ${attrs} value="${esc(val)}"${d.blank ? ' placeholder="None"' : ""}>`;
+  if (d.type === "age") return `<input class="age" type="number" min="13" max="65" ${attrs} value="${esc(val)}">`;
+  if (d.type === "date") return `<input type="datetime-local" ${attrs} value="${esc(val)}">`;
+  return `<input ${attrs} value="${esc(val)}" placeholder="${esc(d.ph || "")}"${f === "name" ? ` class="name" title="${esc(val)}"` : f === "primary_text" || f === "link" || f === "headline" ? ' class="wide"' : ""}>`;
 }
 
 // ---- Columns ----
@@ -212,33 +333,25 @@ const METRICS = [
   metric("Leads", m => m.leads),
 ];
 const nameOf = (lvl, id) => byId[lvl]?.[id] ? value(lvl, byId[lvl][id], "name") : id;
+const E = (field, label, num) => ({field, label: label || F[field].label, edit:true, num: num ?? ["money","number"].includes(F[field].type)});
 const COLS = {
-  campaign: [
-    {field:"name", label:"Campaign", edit:"name"},
-    {field:"status", label:"Status", edit:"status"},
+  campaign: [E("name", "Campaign"), E("status"),
     {label:"Delivery", get: r => NICE(r.effective_status)},
     {label:"Objective", get: r => NICE((r.objective || "").replace("OUTCOME_", ""))},
-    {field:"budget", label:"Budget", edit:"money", num:true},
-    {label:"Bid strategy", get: r => NICE(r.bid_strategy)},
+    E("budget"), E("bid_strategy"), E("spend_cap", "Spending limit"), E("stop_time"),
     ...METRICS],
-  adset: [
-    {field:"name", label:"Ad set", edit:"name"},
-    {field:"status", label:"Status", edit:"status"},
+  adset: [E("name", "Ad set"), E("status"),
     {label:"Delivery", get: r => NICE(r.effective_status)},
     {label:"Campaign", get: r => nameOf("campaign", r.campaign_id)},
-    {field:"budget", label:"Budget", edit:"money", num:true},
-    {field:"bid_amount", label:"Bid cap", edit:"money", num:true},
+    E("budget"), E("bid_strategy"), E("bid_amount", "Bid / goal"),
     {label:"Optimization", get: r => NICE(r.optimization_goal)},
-    {field:"countries", label:"Countries", edit:"text"},
-    {field:"age_min", label:"Age min", edit:"age"},
-    {field:"age_max", label:"Age max", edit:"age"},
-    {field:"end_time", label:"End", edit:"date"},
+    E("countries"), E("age_min"), E("age_max"), E("genders"), E("placements"), E("start_time"), E("end_time"),
     ...METRICS],
   ad: [
     {label:"", get: r => r.creative?.thumbnail_url || "", fmt: v => v ? `<img class="thumb" src="${esc(v)}" alt="" loading="lazy">` : "", raw:true},
-    {field:"name", label:"Ad", edit:"name"},
-    {field:"status", label:"Status", edit:"status"},
+    E("name", "Ad"), E("status"),
     {label:"Delivery", get: r => NICE(r.effective_status) + (r.issues_info?.length ? " ⚠" : "")},
+    E("primary_text"), E("headline"), E("link"), E("cta"), E("url_tags"),
     {label:"Ad set", get: r => nameOf("adset", r.adset_id)},
     {label:"Campaign", get: r => nameOf("campaign", r.campaign_id)},
     {label:"Creative ID", get: r => r.creative?.id || ""},
@@ -255,7 +368,8 @@ function rows(lvl = level) {
     if (scope.campaign && lvl === "campaign" && r.id !== scope.campaign) return false;
     if (scope.adset && lvl === "ad" && r.adset_id !== scope.adset) return false;
     if (scope.adset && lvl === "adset" && r.id !== scope.adset) return false;
-    if (q && !String(value(lvl, r, "name")).toLowerCase().includes(q) && !r.id.includes(q)) return false;
+    if (q && !String(value(lvl, r, "name")).toLowerCase().includes(q) && !r.id.includes(q)
+        && !(lvl === "ad" && data.copy?.[r.id] && [value(lvl, r, "primary_text"), value(lvl, r, "headline")].join(" ").toLowerCase().includes(q))) return false;
     if (f === "EDITED" && !edits[key(lvl, r.id)]) return false;
     if (f === "ISSUES" && !/ISSUES|DISAPPROVED/.test(r.effective_status) && !r.issues_info?.length) return false;
     if ((f === "ACTIVE" || f === "PAUSED") && value(lvl, r, "status") !== f) return false;
@@ -273,20 +387,20 @@ function rows(lvl = level) {
 }
 
 // ---- Rendering ----
-function cell(c, r, ci) {
+function cell(c, r) {
   const k = key(level, r.id), isEdited = c.field && edited(level, r.id, c.field);
   const cls = [c.num ? "num" : "", isEdited ? "edited" : "", results[k]?.error && isEdited ? "err" : ""].join(" ");
   const v = colValue(c, r), attrs = `data-id="${r.id}" data-field="${c.field}"`;
   let html;
-  if (c.edit === "name") html = `<input class="name" ${attrs} value="${esc(v)}" title="${esc(v)}">`;
-  else if (c.edit === "status") html = `<select ${attrs}>${["ACTIVE","PAUSED","ARCHIVED"].map(s => `<option value="${s}"${s === v ? " selected" : ""}>${NICE(s)}</option>`).join("")}</select>`;
-  else if (c.edit === "money") html = v === null && !isEdited ? `<span class="muted">${c.field === "budget" && level === "adset" ? "Campaign" : "—"}</span>`
-    : `<input class="money" type="number" step="any" min="0" ${attrs} value="${v ?? ""}" title="${c.field === "budget" ? NICE(budgetField(r) || "") : ""}">`;
-  else if (c.edit === "age") html = `<input class="age" type="number" min="13" max="65" ${attrs} value="${v ?? ""}">`;
-  else if (c.edit === "date") html = `<input type="datetime-local" ${attrs} value="${esc(v)}">`;
-  else if (c.edit === "text") html = `<input ${attrs} value="${esc(v)}" placeholder="IN, AE">`;
+  if (c.edit) {
+    if (F[c.field].copy && !data.copy?.[r.id]) html = `<span class="muted" title="Press Load ad text">…</span>`;
+    else if (!canEdit(level, r, c.field)) html = `<span class="muted" title="${esc(data.copy[r.id].note)}">Existing post</span>`;
+    else if (c.field === "budget" && v === null && !isEdited) html = `<span class="muted">${level === "adset" ? "Campaign" : "—"}</span>`;
+    // Long text gets a one-line box in the grid; the settings panel has the full box.
+    else html = input(F[c.field].type === "textarea" ? "headline" : c.field, v, attrs + (c.field === "budget" ? ` title="${NICE(budgetField(r) || "")}"` : F[c.field].copy ? ` title="${esc(v)}"` : ""));
+  }
   else html = v === null || v === undefined || v === "" ? `<span class="muted">${c.metric ? "0" : ""}</span>` : c.raw || c.fmt ? (c.fmt || String)(v) : esc(v);
-  return `<td class="${cls}" ${results[k]?.error && isEdited ? `title="${esc(results[k].error)}"` : ""}>${c.raw ? html : html}</td>`;
+  return `<td class="${cls}" ${results[k]?.error && isEdited ? `title="${esc(results[k].error)}"` : ""}>${html}</td>`;
 }
 function render() {
   updateCount();
@@ -296,13 +410,15 @@ function render() {
     const n = rows(l).length, e = data[L.edge].filter(r => edits[key(l, r.id)]).length;
     return `<button data-level="${l}" class="${l === level ? "on" : ""}">${L.label} (${n})${e ? `<span class="badge">${e}</span>` : ""}</button>`;
   }).join("");
+  $("loadCopy").hidden = level !== "ad";
   const list = rows(), cols = COLS[level], shown = list.slice(0, limit);
   for (const id of [...selected]) if (!list.some(r => r.id === id)) selected.delete(id);
-  $("grid").innerHTML = `<thead><tr><th style="width:28px"><input type="checkbox" id="selAll"${shown.length && shown.every(r => selected.has(r.id)) ? " checked" : ""}></th>${cols.map((c, i) =>
+  $("grid").innerHTML = `<thead><tr><th style="width:54px"><input type="checkbox" id="selAll"${shown.length && shown.every(r => selected.has(r.id)) ? " checked" : ""}></th>${cols.map((c, i) =>
     `<th class="${c.num ? "num" : ""}" data-sort="${i}">${esc(c.label)}${sortBy?.level === level && sortBy.col === i ? (sortBy.dir > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}</tr></thead>
-    <tbody>${shown.map(r => `<tr data-id="${r.id}" class="${selected.has(r.id) ? "sel" : ""}"><td><input type="checkbox" data-pick="${r.id}"${selected.has(r.id) ? " checked" : ""}></td>${cols.map((c, i) => cell(c, r, i)).join("")}</tr>`).join("")}</tbody>
+    <tbody>${shown.map(r => `<tr data-id="${r.id}" class="${selected.has(r.id) ? "sel" : ""}"><td><input type="checkbox" data-pick="${r.id}"${selected.has(r.id) ? " checked" : ""}><button class="open" data-open="${r.id}" title="All settings">⋯</button></td>${cols.map(c => cell(c, r)).join("")}</tr>`).join("")}</tbody>
     ${list.length > limit ? `<tfoot><tr><td colspan="${cols.length + 1}" style="text-align:center;padding:12px"><button id="more">Show ${Math.min(300, list.length - limit)} more of ${list.length - limit}</button></td></tr></tfoot>` : ""}`;
   renderTree(); renderBulk();
+  if ($("panel").open) renderPanel();
   const totals = list.reduce((t, r) => { const m = data.insights[r.id]; if (m) { t.spend += m.spend; t.inst += m.installs; } return t; }, {spend:0, inst:0});
   $("footInfo").textContent = `${list.length} ${LEVELS[level].label.toLowerCase()} · spend ${money(totals.spend)}${totals.inst ? ` · ${totals.inst.toLocaleString()} installs` : ""}${data.insights_error ? " · numbers unavailable: " + data.insights_error : ""}`;
   $("scope").textContent = scope.adset ? `In ad set: ${nameOf("adset", scope.adset)}` : scope.campaign ? `In campaign: ${nameOf("campaign", scope.campaign)}` : "";
@@ -322,7 +438,84 @@ function renderBulk() {
   const keep = $("copyTo").value;
   $("copyTo").innerHTML = `<option value="">${level === "campaign" ? "Duplicate as new campaign" : `Same ${level === "ad" ? "ad set" : "campaign"}`}</option>` + dest.map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join("");
   $("copyTo").value = keep;
+  $("moveWrap").hidden = level === "campaign";
+  // "Set" offers every setting of this level except the name.
+  const fields = fieldsOf(level).filter(f => f !== "name");
+  if ($("setField").dataset.level !== level) {
+    $("setField").dataset.level = level;
+    $("setField").innerHTML = fields.map(f => `<option value="${f}">${esc(F[f].label)}</option>`).join("");
+    $("setField").onchange();
+  }
+  const findKeep = $("findField").value;
+  $("findField").innerHTML = ["name", ...(level === "ad" ? ["primary_text","headline","description","link","url_tags"] : [])].map(f => `<option value="${f}">${esc(F[f].label)}</option>`).join("");
+  $("findField").value = findKeep || "name"; if (!$("findField").value) $("findField").value = "name";
 }
+
+// ---- Settings panel: every setting of one item ----
+let panelFor = null, audiences = null;
+async function openPanel(lvl, id) {
+  panelFor = {lvl, id}; renderPanel(); $("panel").open || $("panel").showModal();
+  if (lvl === "ad" && !data.copy?.[id]) { try { await ensureCopy([id]); } catch (e) { $("pNote").textContent = "Couldn't load the ad text: " + e.message; } renderPanel(); }
+  if (lvl === "adset" && !audiences) { try { audiences = await api("/api/editor/audiences", {account: account()}); } catch { audiences = []; } renderPanel(); }
+}
+const audName = id => audiences?.find(a => a.id === id)?.name;
+function renderPanel() {
+  if (!panelFor) return;
+  const {lvl, id} = panelFor, r = byId[lvl][id]; if (!r) return $("panel").close();
+  const c = data.copy?.[id], adsMgr = `https://adsmanager.facebook.com/adsmanager/manage/${LEVELS[lvl].edge}?act=${account()}&selected_${lvl === "adset" ? "adset" : lvl}_ids=${id}`;
+  const info = [["ID", id], ["Delivery", NICE(r.effective_status)],
+    lvl === "campaign" && ["Objective", NICE((r.objective || "").replace("OUTCOME_", ""))],
+    lvl === "campaign" && r.special_ad_categories?.length && ["Special ad category", r.special_ad_categories.join(", ")],
+    lvl === "adset" && ["Campaign", nameOf("campaign", r.campaign_id)],
+    lvl === "adset" && ["Optimization", `${NICE(r.optimization_goal)}${r.billing_event ? ", billed on " + NICE(r.billing_event).toLowerCase() : ""}`],
+    lvl === "adset" && r.promoted_object?.object_store_url && ["App", r.promoted_object.object_store_url],
+    lvl === "adset" && r.promoted_object?.custom_event_type && ["Conversion event", NICE(r.promoted_object.custom_event_type)],
+    lvl === "adset" && r.attribution_spec?.length && ["Attribution", r.attribution_spec.map(a => `${a.window_days}-day ${NICE(a.event_type).toLowerCase()}`).join(", ")],
+    lvl === "adset" && r.learning_stage_info?.status && ["Learning", NICE(r.learning_stage_info.status)],
+    lvl !== "ad" && r.budget_remaining && Number(r.budget_remaining) > 0 && ["Budget left", money(Number(r.budget_remaining) / data.factor)],
+    lvl === "ad" && ["Ad set", nameOf("adset", r.adset_id)],
+    lvl === "ad" && ["Creative", `${r.creative?.id || ""}${c?.creative_name ? " · " + c.creative_name : ""}`],
+    r.created_time && ["Created", new Date(isoFix(r.created_time)).toLocaleString()],
+  ].filter(Boolean);
+  const issues = (r.issues_info || []).map(i => `<div class="notice bad">${esc(i.error_summary || i.error_message || "Issue")}${i.error_message && i.error_summary ? `<br><span class="muted">${esc(i.error_message)}</span>` : ""}</div>`).join("");
+  const field = f => {
+    const v = value(lvl, r, f), isE = edited(lvl, id, f), d = F[f];
+    let body;
+    if (d.copy && !c) body = `<span class="muted">Loading…</span>`;
+    else if (!canEdit(lvl, r, f)) body = `<span class="muted">Can't be changed for this ad</span>`;
+    else body = input(f, v, `data-pf="${f}"`);
+    let extra = "";
+    if (d.type === "aud" && audiences) {
+      const chosen = String(v || "").split(/[\s,]+/).filter(Boolean);
+      extra = (chosen.length ? `<div class="muted small">${chosen.map(x => esc(audName(x) || x)).join(" · ")}</div>` : "")
+        + `<select data-addaud="${f}"><option value="">+ Add an audience…</option>${audiences.filter(a => !chosen.includes(a.id)).map(a => `<option value="${a.id}">${esc(a.name)}${a.approximate_count_lower_bound > 0 ? ` (${Number(a.approximate_count_lower_bound).toLocaleString()}+)` : ""}</option>`).join("")}</select>`;
+    }
+    return `<label class="pf ${isE ? "edited" : ""}"><span>${esc(lvl === "adset" && f === "budget" && v === null ? "Budget (set on the campaign)" : d.label)}${isE ? ` <a href="#" data-undo="${f}">revert</a>` : ""}</span>${f === "budget" && v === null && !isE ? '<span class="muted">The campaign holds the budget</span>' : body}${extra}${d.hint ? `<small>${esc(d.hint)}</small>` : ""}</label>`;
+  };
+  $("pTitle").innerHTML = `<span class="muted">${LEVELS[lvl].one}</span><br>${esc(value(lvl, r, "name"))}`;
+  $("pBody").innerHTML = issues + (c?.note ? `<div class="notice warn">${esc(c.note)}</div>` : "")
+    + (lvl === "ad" && (c?.thumbnail || r.creative?.thumbnail_url) ? `<img src="${esc(c?.thumbnail || r.creative.thumbnail_url)}" alt="" class="pthumb">` : "")
+    + SECTIONS[lvl].map(([title, fs]) => `<h3>${esc(title)}</h3>${fs.map(field).join("")}`).join("")
+    + (lvl === "ad" && c && c.editable ? `<div class="notice">Changing the text, link or button makes a new creative for this ad. Meta reviews the ad again and its learning restarts.</div>` : "")
+    + `<h3>Details</h3><dl>${info.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`
+    + `<p><a href="${esc(adsMgr)}" target="_blank" rel="noopener">Open in Ads Manager ↗</a>${c?.permalink ? ` · <a href="${esc(c.permalink)}" target="_blank" rel="noopener">Instagram post ↗</a>` : ""}</p>`;
+}
+$("pClose").onclick = () => $("panel").close();
+$("panel").addEventListener("change", e => {
+  const t = e.target, {lvl, id} = panelFor;
+  if (t.dataset.addaud) {
+    const f = t.dataset.addaud, now = String(value(lvl, byId[lvl][id], f) || "").split(/[\s,]+/).filter(Boolean);
+    setEdit(lvl, id, f, [...now, t.value].join(", "));
+  } else if (t.dataset.pf) setEdit(lvl, id, t.dataset.pf, t.value);
+  else return;
+  save(); render();
+});
+$("panel").addEventListener("click", e => {
+  const f = e.target.dataset.undo; if (!f) return;
+  e.preventDefault(); const {lvl, id} = panelFor; snapshot();
+  const k = key(lvl, id); if (edits[k]) { delete edits[k][f]; if (!Object.keys(edits[k]).length) delete edits[k]; }
+  save(); render();
+});
 
 // ---- Grid events ----
 $("tabs").onclick = e => { const l = e.target.closest("[data-level]")?.dataset.level; if (l) { level = l; selected.clear(); limit = 300; render(); } };
@@ -343,6 +536,7 @@ $("grid").addEventListener("change", e => {
 $("grid").addEventListener("click", e => {
   const t = e.target;
   if (t.id === "more") { limit += 300; return render(); }
+  if (t.dataset.open) return openPanel(level, t.dataset.open);
   if (t.dataset.pick) {
     const list = rows().slice(0, limit).map(r => r.id);
     if (e.shiftKey && lastClick) {
@@ -356,10 +550,24 @@ $("grid").addEventListener("click", e => {
 });
 $("search").oninput = () => { limit = 300; render(); };
 $("statusFilter").onchange = render;
+$("loadCopy").onclick = async () => {
+  $("loadCopy").disabled = true;
+  try { await ensureCopy(rows().slice(0, 1000).map(r => r.id)); } catch (e) { alert("Couldn't load ad text: " + e.message); }
+  $("loadCopy").disabled = false; render();
+};
 
 // ---- Bulk actions ----
-function bulk(fn) { snapshot(); for (const id of selected) fn(byId[level][id], id); save(); render(); }
-document.querySelectorAll("[data-status]").forEach(b => b.onclick = () => bulk((r, id) => setEdit(level, id, "status", b.dataset.status, false)));
+function bulk(fn) {
+  snapshot(); let skipped = 0;
+  for (const id of selected) if (fn(byId[level][id], id) === false) skipped++;
+  save(); render();
+  if (skipped) alert(`${skipped} of ${selected.size} couldn't take this change (for example ads that use an existing post).`);
+}
+document.querySelectorAll("[data-status]").forEach(b => b.onclick = () => {
+  const s = b.dataset.status;
+  if (s === "DELETED" && !confirm(`Delete ${selected.size} ${LEVELS[level].label.toLowerCase()}${level !== "ad" ? " and everything inside them" : ""}? After posting this can't be undone. Archive keeps them instead.`)) return;
+  bulk((r, id) => setEdit(level, id, "status", s, false));
+});
 $("budgetApply").onclick = () => {
   const n = Number($("budgetValue").value), m = $("budgetMode").value;
   if (!(n > 0)) return alert("Enter a number above 0");
@@ -369,22 +577,47 @@ $("budgetApply").onclick = () => {
     setEdit(level, id, "budget", Math.round(v * 100) / 100, false);
   });
 };
-$("replaceApply").onclick = () => {
-  const f = $("find").value; if (!f) return alert("Type the text to find");
-  bulk((r, id) => setEdit(level, id, "name", String(value(level, r, "name")).split(f).join($("replace").value), false));
+$("setField").onchange = () => { $("setWrap").innerHTML = input($("setField").value, "", 'id="setValue"'); };
+$("setApply").onclick = async () => {
+  const f = $("setField").value, v = $("setValue").value;
+  if (v === "" && !F[f].blank && F[f].type !== "select") return alert("Enter a value, or leave it to clear only where that's allowed");
+  if (F[f].copy) { try { await ensureCopy([...selected]); } catch (e) { return alert(e.message); } }
+  bulk((r, id) => setEdit(level, id, f, v, false));
+};
+$("replaceApply").onclick = async () => {
+  const f = $("find").value, field = $("findField").value; if (!f) return alert("Type the text to find");
+  if (F[field].copy) { try { await ensureCopy([...selected]); } catch (e) { return alert(e.message); } }
+  bulk((r, id) => { const now = String(value(level, r, field) ?? ""); return now.includes(f) ? setEdit(level, id, field, now.split(f).join($("replace").value), false) : true; });
 };
 document.querySelectorAll("[data-affix]").forEach(b => b.onclick = () => {
   const t = $("affix").value; if (!t) return alert("Type the text to add");
   bulk((r, id) => { const n = value(level, r, "name"); setEdit(level, id, "name", b.dataset.affix === "pre" ? t + n : n + t, false); });
 });
 $("copyApply").onclick = () => {
-  const to = $("copyTo").value || null;
-  bulk((r, id) => copies.push({key: "copy:" + crypto.randomUUID(), op:"copy", level, id, to}));
+  const to = $("copyTo").value || null, move = !$("moveWrap").hidden && $("move").checked;
+  if (move && !to) return alert("Pick where to move them to");
+  bulk((r, id) => { copies.push({key: "copy:" + crypto.randomUUID(), op:"copy", level, id, to}); if (move) setEdit(level, id, "status", "PAUSED", false); });
 };
 $("revertSel").onclick = () => bulk((r, id) => { delete edits[key(level, id)]; copies = copies.filter(c => !(c.level === level && c.id === id)); });
 $("clearSel").onclick = () => { selected.clear(); render(); };
 
 // ---- Turning edits into changes for Meta ----
+function applyTarget(t, f, v) {
+  const list = s => String(s || "").split(/[\s,]+/).filter(Boolean);
+  if (f === "countries") { const c = list(v).map(x => x.toUpperCase()); t.geo_locations = {...(t.geo_locations || {})}; if (c.length) t.geo_locations.countries = c; else delete t.geo_locations.countries; }
+  else if (f === "age_min" || f === "age_max") t[f] = Number(v);
+  else if (f === "genders") { if (v) t.genders = [Number(v)]; else delete t.genders; }
+  else if (f === "audiences_in" || f === "audiences_out") {
+    const k = f === "audiences_in" ? "custom_audiences" : "excluded_custom_audiences", ids = list(v);
+    if (ids.length) t[k] = ids.map(id => ({id})); else delete t[k];
+  }
+  else if (f === "advantage_audience") { if (v === "") { if (t.targeting_automation) delete t.targeting_automation.advantage_audience; } else t.targeting_automation = {...(t.targeting_automation || {}), advantage_audience: Number(v)}; }
+  else if (f === "placements") {
+    const keep = list(v);
+    if (!keep.length) { delete t.publisher_platforms; for (const k of Object.keys(t)) if (k.endsWith("_positions")) delete t[k]; }
+    else { t.publisher_platforms = keep; for (const p of PLATFORMS) if (!keep.includes(p)) delete t[p + "_positions"]; }
+  }
+}
 function changeList() {
   const out = [];
   for (const [k, f] of Object.entries(edits)) {
@@ -393,12 +626,13 @@ function changeList() {
     for (const [field, v] of Object.entries(f)) {
       shown.push([field, base(lvl, row, field), v]);
       if (field === "budget") fields[budgetField(row) || "daily_budget"] = v;
-      else if (field === "end_time") fields.end_time = v ? new Date(v).toISOString() : v;
-      else if (["countries","age_min","age_max"].includes(field)) {
-        const t = fields.targeting ||= structuredClone(row.targeting || {});
-        if (field === "countries") t.geo_locations = {...(t.geo_locations || {}), countries: String(v).split(",").map(s => s.trim().toUpperCase()).filter(Boolean)};
-        else t[field] = Number(v);
-      } else fields[field] = v;
+      else if (field === "min_spend") fields[limitPrefix(row) + "min_spend_target"] = v;
+      else if (field === "max_spend") fields[limitPrefix(row) + "spend_cap"] = v;
+      else if (field === "roas_floor") fields.bid_constraints = {roas_average_floor: Math.round(Number(v) * 10000)};
+      else if (DATES.includes(field)) fields[field] = v ? new Date(v).toISOString() : "";
+      else if (TARGET.includes(field)) applyTarget(fields.targeting ||= structuredClone(row.targeting || {}), field, v);
+      else if (COPYF.includes(field)) (fields.copy ||= {})[field] = v;
+      else fields[field] = v;
     }
     out.push({key:k, op:"update", level:lvl, id, fields, shown, row});
   }
@@ -407,46 +641,82 @@ function changeList() {
 }
 function problems(c) {
   if (c.op === "copy") return [];
-  const p = [], f = c.fields;
+  const p = [], f = c.fields, r = c.row, ed = field => c.shown.some(([x]) => x === field);
   if ("name" in f && !String(f.name).trim()) p.push("Name is empty");
-  for (const m of ["daily_budget","lifetime_budget","bid_amount"]) if (m in f && !(Number(f[m]) > 0)) p.push(`${NICE(m)} must be above 0`);
+  for (const m of ["daily_budget","lifetime_budget"]) if (m in f && !(Number(f[m]) > 0)) p.push("Budget must be above 0");
+  for (const m of ["bid_amount","spend_cap","daily_min_spend_target","daily_spend_cap","lifetime_min_spend_target","lifetime_spend_cap"])
+    if (m in f && f[m] !== "" && !(Number(f[m]) > 0)) p.push(`${NICE(m)} must be above 0, or blank`);
+  if (ed("roas_floor") && !(Number(value(c.level, r, "roas_floor")) > 0)) p.push("Minimum ROAS must be above 0");
+  if (c.level === "adset") {
+    const bs = value("adset", r, "bid_strategy");
+    if ((bs === "LOWEST_COST_WITH_BID_CAP" || bs === "COST_CAP") && !(Number(value("adset", r, "bid_amount")) > 0) && (ed("bid_strategy") || ed("bid_amount"))) p.push(`${BIDS[bs]} needs a bid / goal amount`);
+    if (bs === "LOWEST_COST_WITH_MIN_ROAS" && !(Number(value("adset", r, "roas_floor")) > 0) && ed("bid_strategy")) p.push("ROAS goal needs a minimum ROAS");
+    const lo = Number(value("adset", r, "min_spend")), hi = Number(value("adset", r, "max_spend"));
+    if ((ed("min_spend") || ed("max_spend")) && lo && hi && lo > hi) p.push("Minimum spend is above maximum spend");
+  }
+  for (const d of DATES) if (ed(d) && !f[d]) p.push(`${F[d].label} can't be cleared here; set a date`);
+  const start = value(c.level, r, "start_time"), end = value(c.level, r, c.level === "campaign" ? "stop_time" : "end_time");
+  if ((ed("start_time") || ed("end_time") || ed("stop_time")) && start && end && new Date(end) <= new Date(start)) p.push("End is before start");
+  if ((f.end_time || f.stop_time) && new Date(f.end_time || f.stop_time) < new Date()) p.push("End time is in the past");
   if (f.targeting) {
     const t = f.targeting;
-    if (!(13 <= t.age_min && t.age_min <= (t.age_max ?? 65) && (t.age_max ?? 65) <= 65)) p.push("Ages must be within 13 to 65");
+    if (!(13 <= (t.age_min ?? 18) && (t.age_min ?? 18) <= (t.age_max ?? 65) && (t.age_max ?? 65) <= 65)) p.push("Ages must be within 13 to 65");
     if (t.geo_locations?.countries && t.geo_locations.countries.some(x => !/^[A-Z]{2}$/.test(x))) p.push("Countries must be 2-letter codes like IN");
+    if (!Object.values(t.geo_locations || {}).some(x => Array.isArray(x) && x.length)) p.push("Needs at least one location");
+    if ((t.custom_audiences || []).concat(t.excluded_custom_audiences || []).some(a => !/^\d+$/.test(a.id))) p.push("Audience IDs must be numbers");
   }
-  if (f.end_time && new Date(f.end_time) < new Date()) p.push("End time is in the past");
+  if (f.copy) {
+    if ("link" in f.copy && !/^https?:\/\//.test(f.copy.link)) p.push("Link must start with https://");
+    if ("primary_text" in f.copy && !String(f.copy.primary_text).trim()) p.push("Primary text is empty");
+    if (Object.keys(f.copy).some(k => k !== "url_tags") && !data.copy?.[c.id]?.editable) p.push("This ad's text can't be changed (it uses an existing post)");
+  }
+  if ("creative_id" in f && !/^\d+$/.test(f.creative_id)) p.push("Creative ID must be a number");
   return p;
 }
 function warnings(list) {
-  const w = [];
+  const w = [], n = (x, one, many) => `${x} ${x === 1 ? one : many}`;
   const act = list.filter(c => c.fields?.status === "ACTIVE").length;
-  if (act) w.push(`${act} item${act > 1 ? "s" : ""} will be switched on and can start spending.`);
+  if (act) w.push(`${n(act, "item", "items")} will be switched on and can start spending.`);
+  const del = list.filter(c => c.fields?.status === "DELETED").length;
+  if (del) w.push(`${n(del, "item is", "items are")} deleted for good. Archive instead if you may need them.`);
   let up = 0;
   for (const c of list) if (c.fields?.daily_budget && c.row) { const was = base(c.level, c.row, "budget") || 0; if (c.fields.daily_budget > was) up += c.fields.daily_budget - was; }
   if (up) w.push(`Daily budgets go up by ${money(up)} in total.`);
   const big = list.filter(c => c.fields?.daily_budget && c.row && base(c.level, c.row, "budget") && c.fields.daily_budget > 2 * base(c.level, c.row, "budget")).length;
-  if (big) w.push(`${big} budget${big > 1 ? "s" : ""} more than doubled. Check for a typo.`);
+  if (big) w.push(`${n(big, "budget", "budgets")} more than doubled. Check for a typo.`);
   const parentOff = list.filter(c => c.fields?.status === "ACTIVE" && c.level !== "campaign" && value("campaign", byId.campaign[c.row.campaign_id] || {}, "status") === "PAUSED").length;
-  if (parentOff) w.push(`${parentOff} item${parentOff > 1 ? "s are" : " is"} switched on inside a paused campaign, so they won't deliver yet.`);
+  if (parentOff) w.push(`${n(parentOff, "item is", "items are")} switched on inside a paused campaign, so ${parentOff === 1 ? "it won't" : "they won't"} deliver yet.`);
+  const ads = list.filter(c => c.fields?.creative_id || (c.fields?.copy)).length;
+  if (ads) w.push(`${n(ads, "ad gets", "ads get")} a new creative: Meta reviews ${ads === 1 ? "it" : "them"} again and learning restarts.`);
+  const learn = list.filter(c => c.level === "adset" && (c.fields?.targeting || c.fields?.bid_strategy || c.fields?.bid_constraints)).length;
+  if (learn) w.push(`${n(learn, "ad set has", "ad sets have")} audience, placement or bidding changes, which can restart learning.`);
+  const camp = list.filter(c => c.level === "campaign" && c.fields?.bid_strategy && c.row.daily_budget === undefined && !c.row.lifetime_budget).length;
+  if (camp) w.push(`Bid strategy on ${n(camp, "campaign", "campaigns")} without campaign budget is usually set per ad set instead.`);
   return w;
 }
-const LABEL = {name:"Name", status:"Status", budget:"Budget", bid_amount:"Bid cap", countries:"Countries", age_min:"Age min", age_max:"Age max", end_time:"End"};
-const show = (field, v) => v === null || v === undefined || v === "" ? "—" : field === "budget" || field === "bid_amount" ? money(v) : field === "status" ? NICE(v) : field === "end_time" ? new Date(v).toLocaleString() : v;
+function show(field, v) {
+  if (v === null || v === undefined || v === "") return "—";
+  const d = F[field] || {};
+  if (d.type === "money") return money(v);
+  if (d.type === "date") return new Date(v).toLocaleString();
+  if (d.type === "select") return d.opts[v] ?? NICE(v);
+  if (field === "roas_floor") return v + "×";
+  const s = String(v); return s.length > 140 ? s.slice(0, 140) + "…" : s;
+}
 function openReview() {
   const list = changeList();
   $("dTitle").textContent = `Review ${list.length} change${list.length === 1 ? "" : "s"}`;
-  if (!list.length) { $("dBody").innerHTML = '<p class="muted">No changes yet. Edit cells in the grid, or select rows to bulk edit.</p>'; $("dPost").disabled = true; $("dInfo").textContent = ""; return $("dlg").showModal(); }
+  if (!list.length) { $("dBody").innerHTML = '<p class="muted">No changes yet. Edit cells in the grid, open an item with ⋯, or select rows to bulk edit.</p>'; $("dPost").disabled = true; $("dInfo").textContent = ""; return $("dlg").open || $("dlg").showModal(); }
   const bad = list.filter(c => problems(c).length).length, w = warnings(list);
   $("dBody").innerHTML = (bad ? `<div class="notice bad">${bad} change${bad > 1 ? "s have" : " has"} a problem. Fix or revert ${bad > 1 ? "them" : "it"} before posting.</div>` : "")
     + w.map(x => `<div class="notice warn">${esc(x)}</div>`).join("")
     + list.map(c => {
       const p = problems(c), r = results[c.key], name = c.row ? value(c.level, c.row, "name") : c.id;
       const what = c.op === "copy" ? `Duplicate${c.to ? ` into ${esc(nameOf(c.level === "ad" ? "adset" : "campaign", c.to))}` : ""} (created paused${c.level !== "ad" ? ", with everything inside" : ""})`
-        : c.shown.map(([f, o, n]) => `${LABEL[f] || f}: <span class="old">${esc(show(f, o))}</span> → <b>${esc(show(f, n))}</b>`).join("<br>");
+        : c.shown.map(([f, o, n]) => `${esc(F[f]?.label || f)}: <span class="old">${esc(show(f, o))}</span> → <b>${esc(show(f, n))}</b>`).join("<br>");
       return `<div class="change"><span class="chip ${r?.ok ? "ok" : r?.error || p.length ? "bad" : ""}">${r?.ok ? "Posted" : r?.error ? "Failed" : p.length ? "Problem" : LEVELS[c.level].one}</span>
         <div class="what"><b>${esc(name)}</b> <span class="muted">${LEVELS[c.level].one} · ${c.id}</span><br>${what}${p.length ? `<div class="bad">${esc(p.join(". "))}</div>` : ""}${r?.error ? `<div class="bad">${esc(r.error)}</div>` : ""}</div>
-        <button data-revert="${esc(c.key)}">Revert</button></div>`;
+        ${c.op === "update" ? `<button data-edit="${esc(c.key)}">Edit</button>` : ""}<button data-revert="${esc(c.key)}">Revert</button></div>`;
     }).join("");
   $("dPost").disabled = !!bad; $("dPost").textContent = `Post ${list.length} change${list.length === 1 ? "" : "s"} to Meta`;
   $("dInfo").textContent = `Ad account: ${$("account").selectedOptions[0]?.text || ""}`;
@@ -455,6 +725,7 @@ function openReview() {
 $("review").onclick = openReview;
 $("dClose").onclick = () => $("dlg").close();
 $("dBody").onclick = e => {
+  if (e.target.dataset.edit) { const [l, id] = e.target.dataset.edit.split(":"); $("dlg").close(); return openPanel(l, id); }
   const k = e.target.dataset.revert; if (!k) return;
   snapshot(); delete edits[k]; copies = copies.filter(c => c.key !== k); save(); render(); openReview();
 };
@@ -466,22 +737,29 @@ $("dPost").onclick = async () => {
   try {
     const {run_id} = await api("/api/editor/apply", {account_id: account(), changes: list.map(({row, shown, ...c}) => c)});
     let state;
-    do { await new Promise(r => setTimeout(r, 1500)); state = await api("/api/run?id=" + run_id); } while (state.status === "running");
+    do {
+      await new Promise(r => setTimeout(r, 1500)); state = await api("/api/run?id=" + run_id);
+      $("dInfo").textContent = `Posted ${Object.keys(state.results || {}).length} of ${list.length}…`;
+    } while (state.status === "running");
     results = state.results || {};
-    // Posted changes become the new starting point; failed ones stay as edits.
+    // Posted changes take Meta's saved copy as the new starting point; failed ones stay as edits.
     snapshot();
+    const recopy = [];
+    for (const [id, {level: l, row}] of Object.entries(state.fresh || {})) {
+      const arr = data[LEVELS[l].edge], i = arr.findIndex(x => x.id === id);
+      if (i >= 0) { arr[i] = row; byId[l][id] = row; }
+    }
     for (const c of list) {
       if (!results[c.key]?.ok) continue;
       if (c.op === "copy") { copies = copies.filter(x => x.key !== c.key); continue; }
-      for (const [f, , n] of c.shown) {
-        const row = byId[c.level][c.id];
-        if (f === "budget") row[budgetField(row) || "daily_budget"] = String(Math.round(n * data.factor));
-        else if (f === "bid_amount") row.bid_amount = String(Math.round(n * data.factor));
-        else if (f === "end_time") row.end_time = new Date(n).toISOString();
-        else if (["countries","age_min","age_max"].includes(f)) row.targeting = c.fields.targeting;
-        else row[f] = n;
-      }
+      if (!state.fresh?.[c.id]) for (const [f, , n] of c.shown) if (f === "name" || f === "status") byId[c.level][c.id][f] = n;
+      if (c.fields.copy || c.fields.creative_id) { delete data.copy?.[c.id]; recopy.push(c.id); }
       delete edits[c.key];
+    }
+    if (recopy.length) await ensureCopy(recopy).catch(() => {});
+    if (list.some(c => c.fields?.status === "DELETED" && results[c.key]?.ok)) {
+      for (const c of list) if (c.fields?.status === "DELETED" && results[c.key]?.ok) { data[LEVELS[c.level].edge] = data[LEVELS[c.level].edge].filter(x => x.id !== c.id); }
+      index();
     }
     saveData(); save(); render(); openReview();
     const ok = Object.values(results).filter(r => r.ok).length, failed = list.length - ok;
@@ -540,9 +818,10 @@ $("account").onchange = loadAccount;
 const csvCell = v => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s; };
 $("export").onclick = () => {
   if (!data) return;
-  const cols = COLS[level].filter(c => c.label);
-  const lines = [["id", ...cols.map(c => c.field || c.label)].join(","),
-    ...rows().map(r => [r.id, ...cols.map(c => { const v = colValue(c, r); return typeof v === "number" ? Math.round(v * 100) / 100 : v; })].map(csvCell).join(","))];
+  const fs = fieldsOf(level).filter(f => !F[f].copy || data.copy), info = COLS[level].filter(c => !c.field && c.label);
+  const num = v => typeof v === "number" ? Math.round(v * 100) / 100 : v;
+  const lines = [["id", ...fs, ...info.map(c => c.label)].join(","),
+    ...rows().map(r => [r.id, ...fs.map(f => num(value(level, r, f))), ...info.map(c => num(c.get(r)))].map(csvCell).join(","))];
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([lines.join("\n")], {type:"text/csv"}));
   a.download = `${LEVELS[level].edge}-${account()}.csv`; a.click();
@@ -561,18 +840,18 @@ $("import").onchange = async e => {
   const file = e.target.files[0]; e.target.value = ""; if (!file || !data) return;
   const [head, ...lines] = parseCsv((await file.text()).replace(/^﻿/, ""));
   const h = head.map(x => x.trim().toLowerCase());
-  const editable = ["name","status","budget","bid_amount","countries","age_min","age_max","end_time"];
-  let n = 0, missing = 0; snapshot();
+  let n = 0, missing = 0, refused = 0; snapshot();
   for (const line of lines) {
     const rec = Object.fromEntries(h.map((k, i) => [k, (line[i] ?? "").trim()]));
     const lvl = Object.keys(LEVELS).find(l => byId[l][rec.id]);
     if (!lvl) { missing++; continue; }
-    for (const f of editable) if (rec[f] !== undefined && rec[f] !== "" && (lvl !== "ad" || ["name","status"].includes(f))) {
-      setEdit(lvl, rec.id, f, f === "status" ? rec[f].toUpperCase() : rec[f], false); n++;
+    for (const f of fieldsOf(lvl)) if (rec[f] !== undefined && rec[f] !== "" && !same(rec[f], base(lvl, byId[lvl][rec.id], f))) {
+      const v = f === "status" || f === "bid_strategy" || f === "cta" ? rec[f].toUpperCase() : DATES.includes(f) ? toLocal(rec[f]) || rec[f] : rec[f];
+      setEdit(lvl, rec.id, f, v, false) ? n++ : refused++;
     }
   }
   save(); render();
-  alert(`Imported ${n} edit${n === 1 ? "" : "s"}.${missing ? ` ${missing} row${missing > 1 ? "s" : ""} had an ID that isn't in the downloaded account.` : ""} Unchanged values are ignored. Review before posting.`);
+  alert(`Imported ${n} edit${n === 1 ? "" : "s"}.${missing ? ` ${missing} row${missing > 1 ? "s" : ""} had an ID that isn't in the downloaded account.` : ""} Unchanged values are ignored.${refused ? ` ${refused} ad text value${refused > 1 ? "s were" : " was"} skipped: press Load ad text first, or the ad uses an existing post.` : ""} Review before posting.`);
 };
 
 // ---- Start ----
