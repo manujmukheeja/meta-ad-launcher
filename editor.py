@@ -1,5 +1,5 @@
 """Bulk editor: downloads an ad account and posts the edits made in the editor grid."""
-from launcher import ZERO_DECIMAL
+from launcher import IG_VIDEO_NOT_ON_FACEBOOK, ZERO_DECIMAL
 from meta_api import MetaError
 
 EDGES = {"campaign": "campaigns", "adset": "adsets", "ad": "ads"}
@@ -43,13 +43,18 @@ MONEY = {"daily_budget", "lifetime_budget", "spend_cap", "bid_amount", "daily_mi
 STATUSES = {"ACTIVE", "PAUSED", "ARCHIVED", "DELETED"}
 BID_STRATEGIES = {"LOWEST_COST_WITHOUT_CAP", "LOWEST_COST_WITH_BID_CAP", "COST_CAP",
                   "LOWEST_COST_WITH_MIN_ROAS"}
-COPY_KEYS = {"primary_text", "headline", "description", "link", "cta", "url_tags"}
+COPY_KEYS = {"primary_text", "headline", "description", "link", "cta", "url_tags", "identity"}
+IDENTITIES = {"1", "2", "3"}  # branded_content ad_format: 1 both accounts, 2 first only, 3 dynamic
 CTAS = {"INSTALL_MOBILE_APP", "USE_APP", "PLAY_GAME", "SHOP_NOW", "ORDER_NOW", "BUY_NOW",
         "LEARN_MORE", "SIGN_UP", "DOWNLOAD", "BOOK_TRAVEL", "GET_OFFER", "SUBSCRIBE",
         "CONTACT_US", "APPLY_NOW", "GET_QUOTE", "WATCH_MORE", "SEE_MENU", "NO_BUTTON"}
 CREATIVE_FIELDS = ("id,name,object_story_spec,asset_feed_spec,url_tags,object_story_id,"
                    "effective_object_story_id,source_instagram_media_id,object_type,"
-                   "degrees_of_freedom_spec,thumbnail_url,instagram_permalink_url")
+                   "degrees_of_freedom_spec,thumbnail_url,instagram_permalink_url,object_id,"
+                   "call_to_action_type,link_url")
+# Partnership fields. Read separately, so an account where one isn't readable still loads.
+PARTNER_FIELDS = ["branded_content", "instagram_branded_content,facebook_branded_content",
+                  "effective_instagram_media_id"]
 DATE_PRESETS = {"today", "yesterday", "last_7d", "last_14d", "last_30d", "this_month",
                 "last_month", "maximum"}
 COPY_ID = {"campaign": "copied_campaign_id", "adset": "copied_adset_id", "ad": "copied_ad_id"}
@@ -174,6 +179,8 @@ def check(change):
             return "Link must start with https://"
         if any(k in copy and not str(copy[k]).strip() for k in ("primary_text", "link")):
             return "Primary text and link can't be empty"
+        if "identity" in copy and str(copy["identity"]) not in IDENTITIES:
+            return "Identity must be dynamic, both accounts or first account only"
     if "creative_id" in fields and not str(fields["creative_id"]).isdigit():
         return "Creative ID must be a number"
     t = fields.get("targeting")
@@ -268,15 +275,31 @@ def refresh(client, changes):
 
 def creatives(client, account_id, ad_ids):
     """The text, link and button of each ad, and whether the editor can change them."""
-    out = {}
+    found = {}
     ids = sorted({str(i) for i in ad_ids if str(i).isdigit()})
     for start in range(0, len(ids), 50):
         res = client.get("", ids=",".join(ids[start:start + 50]),
                          fields=f"account_id,creative{{{CREATIVE_FIELDS}}}")
         for ad_id, ad in res.items():
-            if ad.get("account_id") != account_id:
-                continue
-            out[ad_id] = read_copy(ad.get("creative") or {})
+            if ad.get("account_id") == account_id and (ad.get("creative") or {}).get("id"):
+                found[ad_id] = ad["creative"]
+    extra = partner_fields(client, [c["id"] for c in found.values()])
+    return {ad_id: read_copy({**c, **extra.get(c["id"], {})}) for ad_id, c in found.items()}
+
+
+def partner_fields(client, creative_ids):
+    """Partnership settings of each creative: identity, sponsor and the creator's post."""
+    out = {}
+    ids = sorted(set(creative_ids))
+    for fields in PARTNER_FIELDS:
+        for start in range(0, len(ids), 50):
+            try:
+                res = client.get("", ids=",".join(ids[start:start + 50]), fields=fields)
+            except MetaError:
+                continue  # not readable here; the rest still loads
+            for cid, row in res.items():
+                if isinstance(row, dict):
+                    out.setdefault(cid, {}).update({k: v for k, v in row.items() if k != "id" and v})
     return out
 
 
@@ -289,7 +312,9 @@ def read_copy(c):
     oss, afs = c.get("object_story_spec") or {}, c.get("asset_feed_spec")
     out = {"creative_id": c.get("id"), "creative_name": c.get("name", ""),
            "url_tags": c.get("url_tags", ""), "thumbnail": c.get("thumbnail_url", ""),
-           "permalink": c.get("instagram_permalink_url", ""), "editable": True, "note": ""}
+           "permalink": c.get("instagram_permalink_url", ""), "editable": True, "note": "",
+           "partnership": is_partnership(c),
+           "identity": str((c.get("branded_content") or {}).get("ad_format") or "")}
     if afs:
         out.update(kind="asset_feed",
                    primary_text=_first(afs.get("bodies"), "text"),
@@ -315,9 +340,18 @@ def read_copy(c):
     else:
         out.update(kind="post", primary_text="", headline="", description="", link="", cta="",
                    editable=False,
-                   note="This ad uses an existing post (or a partnership ad code), so its text "
-                        "can't be changed. Only the URL parameters can.")
+                   note="This partnership ad runs the creator's post, so its text can't be "
+                        "changed. Its identity and URL parameters can." if out["partnership"] else
+                        "This ad uses an existing post, so its text can't be changed. Only the "
+                        "URL parameters can.")
+    if out["partnership"] and not out["identity"]:
+        out["note"] = (out["note"] + " Meta didn't say which identity it uses.").strip()
     return out
+
+
+def is_partnership(c):
+    return bool(c.get("branded_content") or c.get("instagram_branded_content")
+                or c.get("facebook_branded_content"))
 
 
 def _clean_media(d):
@@ -333,9 +367,23 @@ def build_creative(c, copy):
     oss = json_copy(c.get("object_story_spec"))
     afs = json_copy(c.get("asset_feed_spec"))
     info = read_copy(c)
-    if set(copy) - {"url_tags"} and not info["editable"]:
+    if "identity" in copy and not info["partnership"]:
+        raise MetaError("Identity only applies to partnership ads")
+    if set(copy) - {"url_tags", "identity"} and not info["editable"]:
         raise MetaError(info["note"])
-    out = {"name": (c.get("name") or "Creative") [:90] + " (edited)"}
+    out = {"name": (c.get("name") or "Creative")[:90] + " (edited)"}
+    if info["partnership"]:
+        # Keep the creator and brand settings, so the copy stays a partnership ad.
+        for key in ("facebook_branded_content", "instagram_branded_content"):
+            if c.get(key):
+                out[key] = json_copy(c[key])
+        branded = json_copy(c.get("branded_content")) or {}
+        if "identity" in copy:
+            branded["ad_format"] = int(copy["identity"])
+        if branded:
+            out["branded_content"] = branded
+        if not oss and not afs:
+            return _creator_post(c, out, copy)
     if afs:
         def first(key, field, value):
             items = afs.setdefault(key, [{}])
@@ -391,6 +439,25 @@ def build_creative(c, copy):
     return out
 
 
+def _creator_post(c, out, copy):
+    """A partnership ad running the creator's own post: rebuilt from that post."""
+    media = c.get("source_instagram_media_id") or c.get("effective_instagram_media_id")
+    if media:
+        out["source_instagram_media_id"] = media
+    elif not (out.get("branded_content") or {}).get("instagram_boost_post_access_token"):
+        raise MetaError("Meta didn't say which creator post this ad runs, so it can't be "
+                        "rebuilt here. Change it in Ads Manager")
+    if c.get("object_id"):
+        out["object_id"] = c["object_id"]
+    if c.get("call_to_action_type") and c.get("link_url"):
+        out["call_to_action"] = {"type": c["call_to_action_type"],
+                                 "value": {"link": c["link_url"]}}
+    tags = copy.get("url_tags", c.get("url_tags", ""))
+    if tags:
+        out["url_tags"] = tags
+    return out
+
+
 def json_copy(value):
     import json
     return json.loads(json.dumps(value)) if value else value
@@ -403,15 +470,18 @@ def edit_creative(client, account_id, ad_id, copy):
     c = ad.get("creative") or {}
     if not c.get("id"):
         raise MetaError("Couldn't read this ad's creative")
+    c.update(partner_fields(client, [c["id"]]).get(c["id"], {}))
     payload = build_creative(c, copy)
-    try:  # keep the partnership (branded content) settings of a creator ad
-        extra = client.get(c["id"], fields="facebook_branded_content,instagram_branded_content")
-        for key in ("facebook_branded_content", "instagram_branded_content"):
-            if extra.get(key):
-                payload[key] = extra[key]
-    except MetaError:
-        pass
-    return client.post(f"act_{account_id}/adcreatives", payload)["id"]
+    account = f"act_{account_id}"
+    try:
+        return client.post(f"{account}/adcreatives", payload)["id"]
+    except MetaError as e:
+        media = payload.get("source_instagram_media_id")
+        if e.subcode != IG_VIDEO_NOT_ON_FACEBOOK or not media:
+            raise
+    # Same fix as at launch: Meta wants the creator's Instagram video copied to Facebook first.
+    client.upload_partnership_video(account, media, None)
+    return client.post(f"{account}/adcreatives", payload)["id"]
 
 
 def _fields(fields, currency):

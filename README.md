@@ -65,6 +65,9 @@ The **Bulk editor** tab works like Google Ads Editor:
      changing a creative, so the editor makes a changed copy and points the ad at it; the ad
      is reviewed again and its learning restarts. Ads that use an existing post or a
      partnership ad code only allow URL parameters to change.
+   - **Partnership ads:** change the **Identity** (dynamic identity, both accounts, or first
+     account only) one by one or in bulk. The status filter has **Partnership ads** to list just
+     those. The creator, brand and post stay the same; Meta reviews the ad again.
 3. Select rows (shift-click for a range) to bulk edit: activate, pause, archive or delete; set
    any setting on all of them at once; raise or lower budgets by %; find and replace in names or
    ad text; add a prefix or suffix; duplicate into another campaign or ad set, optionally pausing

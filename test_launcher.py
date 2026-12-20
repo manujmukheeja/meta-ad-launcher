@@ -243,6 +243,39 @@ class AdCopyTests(unittest.TestCase):
         self.assertEqual(afs["bodies"], [{"text": "z"}, {"text": "b"}])
         self.assertNotIn("url", afs["images"][0])
 
+    PA_POST = {"id": "7", "name": "PA", "object_id": "2", "source_instagram_media_id": "555",
+               "call_to_action_type": "INSTALL_MOBILE_APP", "link_url": "https://play.google.com/x",
+               "branded_content": {"ad_format": 1}, "instagram_branded_content": {"sponsor_id": "9"},
+               "facebook_branded_content": {"sponsor_page_id": "2"}, "effective_object_story_id": "1_2"}
+
+    def test_partnership_identity_changes_and_stays_partnership(self):
+        info = editor.read_copy(self.PA_POST)
+        self.assertEqual((info["partnership"], info["identity"], info["editable"]), (True, "1", False))
+        out = editor.build_creative(self.PA_POST, {"identity": "3"})
+        self.assertEqual(out["branded_content"], {"ad_format": 3})
+        self.assertEqual(out["source_instagram_media_id"], "555")
+        self.assertEqual(out["instagram_branded_content"], {"sponsor_id": "9"})
+        self.assertEqual(out["call_to_action"]["type"], "INSTALL_MOBILE_APP")
+        self.assertNotIn("object_story_id", out)
+        self.assertEqual(self.PA_POST["branded_content"], {"ad_format": 1})
+
+    def test_url_tags_on_partnership_post_keep_partnership(self):
+        out = editor.build_creative(self.PA_POST, {"url_tags": "x=1"})
+        self.assertEqual((out["branded_content"], out["url_tags"]), ({"ad_format": 1}, "x=1"))
+
+    def test_identity_refused_where_it_does_not_apply(self):
+        with self.assertRaises(MetaError):
+            editor.build_creative(self.LINK, {"identity": "3"})
+        ad = {"level": "ad", "op": "update", "id": "1"}
+        self.assertIn("Identity", editor.check({**ad, "fields": {"copy": {"identity": "5"}}}))
+        self.assertIsNone(editor.check({**ad, "fields": {"copy": {"identity": "3"}}}))
+
+    def test_partnership_with_own_files_keeps_text_editable(self):
+        c = {**self.LINK, "branded_content": {"ad_format": 2}, "instagram_branded_content": {"sponsor_id": "9"}}
+        out = editor.build_creative(c, {"identity": "3", "headline": "New"})
+        self.assertEqual(out["branded_content"]["ad_format"], 3)
+        self.assertEqual(out["object_story_spec"]["link_data"]["name"], "New")
+
     def test_checks_for_new_settings(self):
         ok = {"level": "adset", "op": "update", "id": "1"}
         self.assertIsNone(editor.check({**ok, "fields": {"bid_strategy": "COST_CAP", "bid_amount": 5}}))

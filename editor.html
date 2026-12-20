@@ -121,7 +121,7 @@ kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;paddi
     <div class="tabs" id="tabs"></div>
     <div class="tools">
       <input id="search" placeholder="Search names or IDs" style="width:240px">
-      <select id="statusFilter"><option value="">All</option><option value="ACTIVE">Active</option><option value="PAUSED">Paused</option><option value="ISSUES">With issues</option><option value="EDITED">Edited</option></select>
+      <select id="statusFilter"><option value="">All</option><option value="ACTIVE">Active</option><option value="PAUSED">Paused</option><option value="ISSUES">With issues</option><option value="PARTNERSHIP">Partnership ads</option><option value="EDITED">Edited</option></select>
       <span id="scope" class="muted"></span>
       <span style="margin-left:auto"></span>
       <label class="muted" style="cursor:pointer">Import edits (CSV)<input type="file" id="import" accept=".csv" hidden></label>
@@ -217,17 +217,19 @@ const F = {
   link:{label:"Link", type:"text", copy:true, ph:"https://"},
   cta:{label:"Button", type:"select", copy:true, opts:Object.fromEntries(CTA.map(c => [c, NICE(c)]))},
   url_tags:{label:"URL parameters", type:"text", copy:true, ph:"utm_source=meta&utm_campaign={{campaign.name}}"},
+  identity:{label:"Identity", type:"select", copy:true, opts:{"3":"Dynamic identity (Meta picks)", "1":"Both accounts", "2":"First account only", "":"Unknown"},
+    hint:"Dynamic lets Meta lead with the creator or your brand for each person. Changing it makes a new creative, so the ad is reviewed again"},
   creative_id:{label:"Switch to creative ID", type:"text", hint:"Point the ad at another creative in this account"},
 };
 const SECTIONS = {
   campaign: [["Basics", ["name","status"]], ["Budget and bidding", ["budget","bid_strategy","spend_cap"]], ["Schedule", ["start_time","stop_time"]]],
   adset: [["Basics", ["name","status"]], ["Budget and bidding", ["budget","bid_strategy","bid_amount","roas_floor","min_spend","max_spend"]], ["Schedule", ["start_time","end_time"]],
           ["Audience", ["countries","age_min","age_max","genders","audiences_in","audiences_out","advantage_audience"]], ["Placements", ["placements"]]],
-  ad: [["Basics", ["name","status"]], ["Ad text and link", ["primary_text","headline","description","link","cta","url_tags"]], ["Creative", ["creative_id"]]],
+  ad: [["Basics", ["name","status"]], ["Partnership ad", ["identity"]], ["Ad text and link", ["primary_text","headline","description","link","cta","url_tags"]], ["Creative", ["creative_id"]]],
 };
 const fieldsOf = lvl => SECTIONS[lvl].flatMap(([, f]) => f);
 const DATES = ["start_time","end_time","stop_time"], TARGET = ["countries","age_min","age_max","genders","audiences_in","audiences_out","advantage_audience","placements"];
-const COPYF = ["primary_text","headline","description","link","cta","url_tags"];
+const COPYF = ["primary_text","headline","description","link","cta","url_tags","identity"];
 const limitPrefix = row => byId.campaign?.[row.campaign_id]?.lifetime_budget || row.lifetime_spend_cap || row.lifetime_min_spend_target ? "lifetime_" : "daily_";
 const order = (a, b) => PLATFORMS.indexOf(a) - PLATFORMS.indexOf(b);
 
@@ -261,6 +263,7 @@ const same = (a, b) => String(a ?? "").trim() === String(b ?? "").trim() || (a !
 function canEdit(lvl, row, field) {
   if (!F[field]?.copy) return true;
   const c = data.copy?.[row.id]; if (!c) return false;
+  if (field === "identity") return c.partnership;
   return field === "url_tags" || c.editable;
 }
 
@@ -351,7 +354,7 @@ const COLS = {
     {label:"", get: r => r.creative?.thumbnail_url || "", fmt: v => v ? `<img class="thumb" src="${esc(v)}" alt="" loading="lazy">` : "", raw:true},
     E("name", "Ad"), E("status"),
     {label:"Delivery", get: r => NICE(r.effective_status) + (r.issues_info?.length ? " ⚠" : "")},
-    E("primary_text"), E("headline"), E("link"), E("cta"), E("url_tags"),
+    E("identity"), E("primary_text"), E("headline"), E("link"), E("cta"), E("url_tags"),
     {label:"Ad set", get: r => nameOf("adset", r.adset_id)},
     {label:"Campaign", get: r => nameOf("campaign", r.campaign_id)},
     {label:"Creative ID", get: r => r.creative?.id || ""},
@@ -371,6 +374,7 @@ function rows(lvl = level) {
     if (q && !String(value(lvl, r, "name")).toLowerCase().includes(q) && !r.id.includes(q)
         && !(lvl === "ad" && data.copy?.[r.id] && [value(lvl, r, "primary_text"), value(lvl, r, "headline")].join(" ").toLowerCase().includes(q))) return false;
     if (f === "EDITED" && !edits[key(lvl, r.id)]) return false;
+    if (f === "PARTNERSHIP" && (lvl !== "ad" || !data.copy?.[r.id]?.partnership)) return false;
     if (f === "ISSUES" && !/ISSUES|DISAPPROVED/.test(r.effective_status) && !r.issues_info?.length) return false;
     if ((f === "ACTIVE" || f === "PAUSED") && value(lvl, r, "status") !== f) return false;
     return true;
@@ -394,7 +398,8 @@ function cell(c, r) {
   let html;
   if (c.edit) {
     if (F[c.field].copy && !data.copy?.[r.id]) html = `<span class="muted" title="Press Load ad text">…</span>`;
-    else if (!canEdit(level, r, c.field)) html = `<span class="muted" title="${esc(data.copy[r.id].note)}">Existing post</span>`;
+    else if (!canEdit(level, r, c.field)) html = c.field === "identity" ? `<span class="muted" title="Not a partnership ad">—</span>`
+      : `<span class="muted" title="${esc(data.copy[r.id].note)}">${data.copy[r.id].partnership ? "Creator post" : "Existing post"}</span>`;
     else if (c.field === "budget" && v === null && !isEdited) html = `<span class="muted">${level === "adset" ? "Campaign" : "—"}</span>`;
     // Long text gets a one-line box in the grid; the settings panel has the full box.
     else html = input(F[c.field].type === "textarea" ? "headline" : c.field, v, attrs + (c.field === "budget" ? ` title="${NICE(budgetField(r) || "")}"` : F[c.field].copy ? ` title="${esc(v)}"` : ""));
@@ -441,7 +446,7 @@ function renderBulk() {
   $("moveWrap").hidden = level === "campaign";
   // "Set" offers every setting of this level except the name.
   const fields = fieldsOf(level).filter(f => f !== "name");
-  if ($("setField").dataset.level !== level) {
+  if ($("setField").dataset.level !== level || $("setField").options.length !== fields.length) {
     $("setField").dataset.level = level;
     $("setField").innerHTML = fields.map(f => `<option value="${f}">${esc(F[f].label)}</option>`).join("");
     $("setField").onchange();
@@ -482,7 +487,7 @@ function renderPanel() {
     const v = value(lvl, r, f), isE = edited(lvl, id, f), d = F[f];
     let body;
     if (d.copy && !c) body = `<span class="muted">Loading…</span>`;
-    else if (!canEdit(lvl, r, f)) body = `<span class="muted">Can't be changed for this ad</span>`;
+    else if (!canEdit(lvl, r, f)) body = `<span class="muted">${f === "identity" ? "Not a partnership ad" : "Can't be changed for this ad"}</span>`;
     else body = input(f, v, `data-pf="${f}"`);
     let extra = "";
     if (d.type === "aud" && audiences) {
@@ -496,7 +501,7 @@ function renderPanel() {
   $("pBody").innerHTML = issues + (c?.note ? `<div class="notice warn">${esc(c.note)}</div>` : "")
     + (lvl === "ad" && (c?.thumbnail || r.creative?.thumbnail_url) ? `<img src="${esc(c?.thumbnail || r.creative.thumbnail_url)}" alt="" class="pthumb">` : "")
     + SECTIONS[lvl].map(([title, fs]) => `<h3>${esc(title)}</h3>${fs.map(field).join("")}`).join("")
-    + (lvl === "ad" && c && c.editable ? `<div class="notice">Changing the text, link or button makes a new creative for this ad. Meta reviews the ad again and its learning restarts.</div>` : "")
+    + (lvl === "ad" && c && (c.editable || c.partnership) ? `<div class="notice">Changing the identity, text, link or button makes a new creative for this ad. Meta reviews the ad again and its learning restarts.</div>` : "")
     + `<h3>Details</h3><dl>${info.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`
     + `<p><a href="${esc(adsMgr)}" target="_blank" rel="noopener">Open in Ads Manager ↗</a>${c?.permalink ? ` · <a href="${esc(c.permalink)}" target="_blank" rel="noopener">Instagram post ↗</a>` : ""}</p>`;
 }
@@ -549,7 +554,15 @@ $("grid").addEventListener("click", e => {
   if (th) { const i = +th.dataset.sort; sortBy = sortBy?.level === level && sortBy.col === i ? {level, col:i, dir:-sortBy.dir} : {level, col:i, dir: COLS[level][i].num ? -1 : 1}; render(); }
 });
 $("search").oninput = () => { limit = 300; render(); };
-$("statusFilter").onchange = render;
+$("statusFilter").onchange = async () => {
+  // Partnership ads are only known once their ad text is loaded.
+  if ($("statusFilter").value === "PARTNERSHIP") {
+    if (level !== "ad") { level = "ad"; selected.clear(); }
+    try { await ensureCopy(data.ads.filter(r => (!scope.campaign || r.campaign_id === scope.campaign) && (!scope.adset || r.adset_id === scope.adset)).slice(0, 1000).map(r => r.id)); }
+    catch (e) { alert("Couldn't load ad text: " + e.message); }
+  }
+  render();
+};
 $("loadCopy").onclick = async () => {
   $("loadCopy").disabled = true;
   try { await ensureCopy(rows().slice(0, 1000).map(r => r.id)); } catch (e) { alert("Couldn't load ad text: " + e.message); }
@@ -668,7 +681,9 @@ function problems(c) {
   if (f.copy) {
     if ("link" in f.copy && !/^https?:\/\//.test(f.copy.link)) p.push("Link must start with https://");
     if ("primary_text" in f.copy && !String(f.copy.primary_text).trim()) p.push("Primary text is empty");
-    if (Object.keys(f.copy).some(k => k !== "url_tags") && !data.copy?.[c.id]?.editable) p.push("This ad's text can't be changed (it uses an existing post)");
+    if (Object.keys(f.copy).some(k => k !== "url_tags" && k !== "identity") && !data.copy?.[c.id]?.editable) p.push("This ad's text can't be changed (it uses an existing post)");
+    if ("identity" in f.copy && !data.copy?.[c.id]?.partnership) p.push("Identity only applies to partnership ads");
+    if ("identity" in f.copy && !["1","2","3"].includes(String(f.copy.identity))) p.push("Pick an identity");
   }
   if ("creative_id" in f && !/^\d+$/.test(f.creative_id)) p.push("Creative ID must be a number");
   return p;
@@ -686,6 +701,8 @@ function warnings(list) {
   if (big) w.push(`${n(big, "budget", "budgets")} more than doubled. Check for a typo.`);
   const parentOff = list.filter(c => c.fields?.status === "ACTIVE" && c.level !== "campaign" && value("campaign", byId.campaign[c.row.campaign_id] || {}, "status") === "PAUSED").length;
   if (parentOff) w.push(`${n(parentOff, "item is", "items are")} switched on inside a paused campaign, so ${parentOff === 1 ? "it won't" : "they won't"} deliver yet.`);
+  const ids = list.filter(c => c.fields?.copy && "identity" in c.fields.copy).length;
+  if (ids) w.push(`${n(ids, "partnership ad changes", "partnership ads change")} identity. Check the first one's preview in Ads Manager.`);
   const ads = list.filter(c => c.fields?.creative_id || (c.fields?.copy)).length;
   if (ads) w.push(`${n(ads, "ad gets", "ads get")} a new creative: Meta reviews ${ads === 1 ? "it" : "them"} again and learning restarts.`);
   const learn = list.filter(c => c.level === "adset" && (c.fields?.targeting || c.fields?.bid_strategy || c.fields?.bid_constraints)).length;
