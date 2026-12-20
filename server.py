@@ -328,6 +328,50 @@ def load_run(run_id):
         return json.load(f)
 
 
+LOST = ("The server restarted and lost this launch's progress (Render's free plan clears its "
+        "files on every restart or redeploy).")
+
+
+def get_run(run_id, saved=None):
+    """A run's progress. If the server restarted and lost it, the copy the page kept is used
+    instead, once everything in it is checked to belong to that ad account."""
+    try:
+        return load_run(run_id)
+    except FileNotFoundError:
+        pass
+    if not (isinstance(saved, dict) and saved.get("run_id") == run_id
+            and str(saved.get("account_id", "")).isdigit()):
+        raise MetaError(LOST + " Check Ads Manager for what was already created, then press "
+                        "Start over.")
+    digits = lambda v: str(v) if str(v).isdigit() else None
+    state = {"run_id": safe_id(run_id), "account_id": str(saved["account_id"]),
+             "mode": "existing" if saved.get("mode") == "existing" else "new",
+             "campaign_id": digits(saved.get("campaign_id", "")),
+             "adsets": {str(k): digits(v) for k, v in (saved.get("adsets") or {}).items()
+                        if digits(v)},
+             "creatives": {str(k): digits(v) for k, v in (saved.get("creatives") or {}).items()
+                           if digits(v)},
+             "ads": {}, "media": {}, "activated": bool(saved.get("activated")),
+             "status": "stopped", "error": None,
+             "total": int(saved["total"]) if str(saved.get("total", "")).isdigit() else 0}
+    if not state["campaign_id"]:
+        state.pop("campaign_id")
+    for key, entry in (saved.get("ads") or {}).items():
+        if isinstance(entry, dict):
+            kept = {k: str(v) for k, v in entry.items() if k in ("name", "step") and v}
+            for k in ("ad_id", "adset_id"):
+                if digits(entry.get(k, "")):
+                    kept[k] = str(entry[k])
+            state["ads"][str(key)] = kept
+    ids = [state.get("campaign_id")] + list(state["adsets"].values()) + \
+        list(state["creatives"].values()) + \
+        [e[k] for e in state["ads"].values() for k in ("ad_id", "adset_id") if k in e]
+    cfg = for_account(load_config(), state["account_id"])
+    editor.owned(make_client(cfg), state["account_id"], [i for i in ids if i])
+    save_run(state)
+    return state
+
+
 def claim(run_id):
     with LOCK:
         if run_id in BUSY:
@@ -342,7 +386,7 @@ def targets_for(client, spec):
     return launcher.lookup_adsets(client, spec.get("adset_ids", []), spec.get("account_id"))
 
 
-def start_launch(spec, run_id):
+def start_launch(spec, run_id, saved=None):
     cfg = for_account(load_config(), spec.get("account_id"))
     client = make_client(cfg)
     targets = targets_for(client, spec)
@@ -350,7 +394,7 @@ def start_launch(spec, run_id):
     if errors:
         return {"errors": errors}
     currency = account_info(client, cfg)["currency"]
-    state = load_run(run_id) if run_id else {"run_id": uuid.uuid4().hex}
+    state = get_run(run_id, saved) if run_id else {"run_id": uuid.uuid4().hex}
     if state.get("mode", spec.get("mode", "new")) != spec.get("mode", "new"):
         return {"errors": ["Press 'Start over' before switching between new and existing"]}
     if state.get("account_id", spec["account_id"]) != spec["account_id"]:
@@ -562,7 +606,12 @@ class Handler(BaseHTTPRequestHandler):
             if url.path in ("/api/campaigns", "/api/adsets", "/api/apps"):
                 return self.send(200, {"data": listing(url)})
             if url.path == "/api/run":
-                state = load_run(parse_qs(url.query)["id"][0])
+                run_id = parse_qs(url.query)["id"][0]
+                try:
+                    state = load_run(run_id)
+                except FileNotFoundError:
+                    return self.send(200, {"run_id": safe_id(run_id), "status": "lost",
+                                           "error": LOST})
                 if state["status"] == "running" and state["run_id"] not in BUSY:
                     state.update(status="stopped", error="The server was restarted during this "
                                  "run. Check Ads Manager for half-created ads, then retry.")
@@ -628,7 +677,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/preview":
                 return self.send(200, dry_run(body["spec"]))
             if self.path == "/api/launch":
-                return self.send(200, start_launch(body["spec"], body.get("run_id")))
+                return self.send(200, start_launch(body["spec"], body.get("run_id"), body.get("state")))
             if self.path == "/api/editor/download":
                 return self.send(200, start_download(body))
             if self.path == "/api/editor/creatives":
@@ -643,7 +692,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/editor/apply":
                 return self.send(200, start_edits(body))
             if self.path == "/api/activate":
-                state = load_run(body["run_id"])
+                state = get_run(body["run_id"], body.get("state"))
                 cfg = for_account(load_config(), state["account_id"]) \
                     if state.get("account_id") else load_config()
                 claim(state["run_id"])

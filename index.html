@@ -669,9 +669,19 @@ function showRun(state) {
   $("reset").hidden = running;
 }
 
+// The page keeps a copy of the launch's progress: the free server forgets it when it restarts.
+const keptRun = () => { try { return JSON.parse(localStorage.runState || "null"); } catch { return null; } };
 async function poll() {
   try {
-    const state = await api("/api/run?id=" + runId);
+    let state = await api("/api/run?id=" + runId);
+    if (state.status === "lost") {
+      const kept = keptRun();
+      if (!kept || kept.run_id !== runId) {
+        localStorage.removeItem("runId"); runId = null;
+        return showMessage("bad", state.error + " Check Ads Manager for what was already created before launching again.");
+      }
+      state = {...kept, status: "stopped", error: "The server restarted during or after this launch. Press the button again to carry on: what was already created is checked and reused, not made twice. Anything created in the last few seconds before the restart may not be known, so check Ads Manager for duplicates."};
+    } else localStorage.runState = JSON.stringify(state);
     showRun(state);
     if (state.status === "running") setTimeout(poll, 2000);
   } catch (e) { setTimeout(poll, 5000); }
@@ -682,8 +692,9 @@ $("launch").onclick = async () => {
   if (local.length) return showMessage("bad", "Fix these first:", local);
   $("launch").disabled = true;
   try {
-    const r = await api("/api/launch", {spec:spec(), run_id:runId});
+    const r = await api("/api/launch", {spec:spec(), run_id:runId, state: runId ? keptRun() : null});
     if (r.errors) { showMessage("bad", "Fix these first:", r.errors); $("launch").disabled = false; return; }
+    if (r.run_id !== runId) localStorage.removeItem("runState");
     runId = r.run_id; localStorage.runId = runId; poll();
   } catch (e) { showMessage("bad", e.message); $("launch").disabled = false; }
 };
@@ -695,12 +706,12 @@ $("activate").onclick = async () => {
     : `Activate this campaign? It will start spending, up to about ${$("c_daily_budget").value || "the set budget"} ${$("cur").textContent} per day ${level}.`;
   if (!confirm(`Ad account: ${$("account").selectedOptions[0].text}\n\n${question}`)) return;
   $("activate").disabled = true;
-  try { showRun(await api("/api/activate", {run_id:runId})); }
+  try { const s = await api("/api/activate", {run_id:runId, state: keptRun()}); localStorage.runState = JSON.stringify(s); showRun(s); }
   catch (e) { $("out").insertAdjacentHTML("beforeend", `<div class="notice bad">${esc(e.message)}</div>`); }
   $("activate").disabled = false;
 };
 
-$("reset").onclick = () => { localStorage.removeItem("runId"); location.reload(); };
+$("reset").onclick = () => { localStorage.removeItem("runId"); localStorage.removeItem("runState"); location.reload(); };
 
 // ---- Start ----
 $("d_cta").innerHTML = '<option value="">Automatic (Install for apps, else Learn more)</option>' + opts(CTAS);

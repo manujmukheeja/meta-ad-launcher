@@ -290,6 +290,50 @@ class AdCopyTests(unittest.TestCase):
                          {"spend_cap": 922337203685478, "daily_spend_cap": 0})
 
 
+class LostRunTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.dir = tempfile.mkdtemp()
+        self.saved = (server.RUNS, server.make_client, server.load_config)
+        server.RUNS = self.dir
+        server.load_config = lambda: {"ACCESS_TOKEN": "t", "AD_ACCOUNT_IDS": "111"}
+        self.owner = "111"
+        test = self
+
+        class Client:
+            def get(self, path, **params):
+                return {i: {"account_id": test.owner} for i in params["ids"].split(",")}
+        server.make_client = lambda cfg, **kw: Client()
+
+    def tearDown(self):
+        server.RUNS, server.make_client, server.load_config = self.saved
+
+    RUN = "a" * 32
+
+    def kept(self):
+        return {"run_id": self.RUN, "account_id": "111", "mode": "new", "campaign_id": "5",
+                "adsets": {"x": "6"}, "creatives": {"c": "7"}, "status": "running",
+                "ads": {"a": {"ad_id": "8", "adset_id": "6", "name": "A"}, "b": {"name": "B", "error": "boom"}}}
+
+    def test_restart_recovers_from_page_copy(self):
+        state = server.get_run(self.RUN, self.kept())
+        self.assertEqual((state["status"], state["campaign_id"], state["ads"]["a"]["ad_id"]),
+                         ("stopped", "5", "8"))
+        self.assertNotIn("ad_id", state["ads"]["b"])
+        self.assertEqual(state["ads"]["a"]["adset_id"], "6")
+        self.assertEqual(server.load_run(self.RUN)["adsets"], {"x": "6"})
+
+    def test_lost_without_copy_explains(self):
+        with self.assertRaises(MetaError) as e:
+            server.get_run(self.RUN)
+        self.assertIn("restarted", str(e.exception))
+
+    def test_copy_with_other_accounts_objects_is_refused(self):
+        self.owner = "999"
+        with self.assertRaises(MetaError):
+            server.get_run(self.RUN, self.kept())
+
+
 class LoginTests(unittest.TestCase):
     def setUp(self):
         server.TEAM_PASSWORD = "a-long-team-password"
