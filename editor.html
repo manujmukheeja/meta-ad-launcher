@@ -211,9 +211,12 @@ const F = {
   audiences_out:{label:"Custom audiences to exclude", type:"aud", hint:"Audience IDs, comma separated"},
   advantage_audience:{label:"Advantage+ audience", type:"select", opts:{"":"Not set", "1":"On", "0":"Off"}},
   placements:{label:"Placements", type:"select", opts:PLACE, hint:"Picking platforms keeps any positions already chosen on them"},
-  primary_text:{label:"Primary text", type:"textarea", copy:true},
-  headline:{label:"Headline", type:"text", copy:true},
-  description:{label:"Description", type:"text", copy:true},
+  primary_text:{label:"Primary text 1", type:"textarea", copy:true},
+  headline:{label:"Headline 1", type:"text", copy:true},
+  description:{label:"Description 1", type:"text", copy:true},
+  ...Object.fromEntries(["primary_text","headline","description"].flatMap(f => [2,3,4,5].map(n => [`${f}_${n}`,
+    {label:`${{primary_text:"Primary text",headline:"Headline",description:"Description"}[f]} ${n}`, type: f === "primary_text" ? "textarea" : "text", copy:true, ph:"Optional",
+     hint: n === 2 ? "Up to 5 of each text: Meta mixes them per person. Adding a 2nd option to a one-text ad turns on multiple text options for it" : ""}]))),
   link:{label:"Link", type:"text", copy:true, ph:"https://"},
   cta:{label:"Button", type:"select", copy:true, opts:Object.fromEntries(CTA.map(c => [c, NICE(c)]))},
   url_tags:{label:"URL parameters", type:"text", copy:true, ph:"utm_source=meta&utm_campaign={{campaign.name}}"},
@@ -221,15 +224,16 @@ const F = {
     hint:"Dynamic lets Meta lead with the creator or your brand for each person. Changing it makes a new creative, so the ad is reviewed again"},
   creative_id:{label:"Switch to creative ID", type:"text", hint:"Point the ad at another creative in this account"},
 };
+const TXT = f => [f, `${f}_2`, `${f}_3`, `${f}_4`, `${f}_5`];
 const SECTIONS = {
   campaign: [["Basics", ["name","status"]], ["Budget and bidding", ["budget","bid_strategy","spend_cap"]], ["Schedule", ["start_time","stop_time"]]],
   adset: [["Basics", ["name","status"]], ["Budget and bidding", ["budget","bid_strategy","bid_amount","roas_floor","min_spend","max_spend"]], ["Schedule", ["start_time","end_time"]],
           ["Audience", ["countries","age_min","age_max","genders","audiences_in","audiences_out","advantage_audience"]], ["Placements", ["placements"]]],
-  ad: [["Basics", ["name","status"]], ["Partnership ad", ["identity"]], ["Ad text and link", ["primary_text","headline","description","link","cta","url_tags"]], ["Creative", ["creative_id"]]],
+  ad: [["Basics", ["name","status"]], ["Partnership ad", ["identity"]], ["Primary texts", TXT("primary_text")], ["Headlines", TXT("headline")], ["Descriptions", TXT("description")], ["Link and button", ["link","cta","url_tags"]], ["Creative", ["creative_id"]]],
 };
 const fieldsOf = lvl => SECTIONS[lvl].flatMap(([, f]) => f);
 const DATES = ["start_time","end_time","stop_time"], TARGET = ["countries","age_min","age_max","genders","audiences_in","audiences_out","advantage_audience","placements"];
-const COPYF = ["primary_text","headline","description","link","cta","url_tags","identity"];
+const COPYF = [...TXT("primary_text"), ...TXT("headline"), ...TXT("description"), "link","cta","url_tags","identity"];
 const limitPrefix = row => byId.campaign?.[row.campaign_id]?.lifetime_budget || row.lifetime_spend_cap || row.lifetime_min_spend_target ? "lifetime_" : "daily_";
 const order = (a, b) => PLATFORMS.indexOf(a) - PLATFORMS.indexOf(b);
 
@@ -452,7 +456,7 @@ function renderBulk() {
     $("setField").onchange();
   }
   const findKeep = $("findField").value;
-  $("findField").innerHTML = ["name", ...(level === "ad" ? ["primary_text","headline","description","link","url_tags"] : [])].map(f => `<option value="${f}">${esc(F[f].label)}</option>`).join("");
+  $("findField").innerHTML = ["name", ...(level === "ad" ? [...TXT("primary_text"), ...TXT("headline"), ...TXT("description"), "link","url_tags"] : [])].map(f => `<option value="${f}">${esc(F[f].label)}</option>`).join("");
   $("findField").value = findKeep || "name"; if (!$("findField").value) $("findField").value = "name";
 }
 

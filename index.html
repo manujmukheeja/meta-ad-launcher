@@ -42,6 +42,11 @@ button:disabled{opacity:.45;cursor:default}
 .seg label{margin:0;padding:8px 14px;border-radius:8px;cursor:pointer;color:var(--muted);font-size:13px}
 .seg input{display:none}
 .seg label:has(input:checked){background:var(--card);color:var(--text);box-shadow:var(--shadow)}
+.texts{display:grid;grid-template-columns:2fr 1fr 1fr;gap:14px;margin-bottom:14px}
+@media (max-width:760px){.texts{grid-template-columns:1fr}}
+.texts .col>b{display:block;font-size:13px;margin-bottom:2px}.texts .col>b small{font-weight:400;color:var(--muted)}
+.opt{display:flex;gap:6px;align-items:flex-start;margin-top:6px}.opt>span{font-size:12px;color:var(--muted);width:12px;padding-top:9px;flex:none}
+.opt textarea,.opt input{margin:0}
 details.more{margin-top:14px}details.more summary{cursor:pointer;color:var(--accent);font-weight:600;font-size:13px}
 details.more[open] summary{margin-bottom:12px}
 .drop{border:2px dashed var(--line);border-radius:12px;padding:26px;text-align:center;color:var(--muted);background:var(--soft);cursor:pointer}
@@ -190,11 +195,9 @@ pre{overflow:auto;max-height:380px;background:var(--soft);padding:12px;border-ra
 
 <section class="card">
   <h2><span class="step" id="textStep">5</span>Shared text and link</h2>
-  <p class="hint">Used for every ad that leaves the field empty.</p>
+  <p class="hint">Used for every ad that doesn't have its own text. Add up to 5 of each: Meta mixes them and shows each person the combination it expects to work best. Fill only option 1 for a single text.</p>
+  <div class="texts" id="sharedTexts"></div>
   <div class="grid">
-    <label style="grid-column:1/-1">Primary text<textarea id="d_primary_text" rows="2"></textarea></label>
-    <label>Headline<input id="d_headline"></label>
-    <label>Description<input id="d_description"></label>
     <label>Website URL <span class="muted" style="font-weight:400">(not for app ads)</span><input id="d_url" placeholder="https://"></label>
     <label>Button<select id="d_cta"></select></label>
   </div>
@@ -240,7 +243,20 @@ const SLOTS = [
 const SLOT_NAMES = {square:"1:1",feed:"4:5",reel:"9:16 Reels",story:"9:16 Stories",vertical:"9:16 Reels + Stories",landscape:"1.91:1"};
 const CSV_SLOTS = {file_1x1:"square",file_4x5:"feed",file_reel:"reel",file_story:"story",file_landscape:"landscape",file:""};
 const IDENTITY = {"3":"Dynamic identity (Meta picks)","1":"Both accounts","2":"First account only"};
-const FIELDS = ["name","type","primary_text","headline","description","url","cta","url_tags","app_link","ad_code","ig_media_id","creator_username","identity"];
+const TEXTS = {primary_text:["Primary text","Primary texts"], headline:["Headline","Headlines"], description:["Description","Descriptions"]};
+const textKeys = f => [f, 2, 3, 4, 5].map(n => n === f ? f : `${f}_${n}`);
+const TEXT_KEYS = Object.keys(TEXTS).flatMap(textKeys);
+const textCount = (ad, f) => new Set(textKeys(f).map(k => (ad[k] || "").trim()).filter(Boolean)).size;
+// Five numbered boxes per text. key -> the element's attribute, e.g. id="d_headline" or data-k="headline".
+function textBlock(attr, values = {}, ph = "") {
+  return Object.entries(TEXTS).map(([f, [one]]) => `<div class="col"><b>${one}s <small>up to 5</small></b>${textKeys(f).map((k, n) => `<div class="opt"><span>${n+1}</span>${
+    f === "primary_text" ? `<textarea ${attr(k)} rows="2" placeholder="${n ? "Optional" : ph}">${esc(values[k])}</textarea>` : `<input ${attr(k)} value="${esc(values[k])}" placeholder="${n ? "Optional" : ph}">`}</div>`).join("")}</div>`).join("");
+}
+function textSummary(ad) {
+  const parts = Object.entries(TEXTS).map(([f, [one, many]]) => { const n = textCount(ad, f); return n ? `${n} ${(n > 1 ? many : one).toLowerCase()}` : ""; }).filter(Boolean);
+  return parts.length ? "Own text: " + parts.join(", ") : "Uses the shared text";
+}
+const FIELDS = ["name","type",...TEXT_KEYS,"url","cta","url_tags","app_link","ad_code","ig_media_id","creator_username","identity"];
 let ads = [], runId = null, activated = false, targetAd = null, targetSlot = null;
 const library = {};   // lower-case file name -> asset info, for CSV matching
 const previews = {};  // file id -> local preview URL
@@ -382,11 +398,12 @@ function render() {
         ${ad.type === "partnership_post" ? input(ad, "ig_media_id", "Instagram media ID", "Numbers only") : ""}
         ${ad.type === "partnership_new" ? input(ad, "creator_username", "Creator's Instagram username", "@creator") : ""}
         ${ad.type.startsWith("partnership") ? `<label>Identity<select data-k="identity">${opts(["3","1","2"], ad.identity || "3", IDENTITY)}</select></label>` : ""}
-        ${files ? `<label style="grid-column:1/-1">Primary text<textarea data-k="primary_text" rows="2" placeholder="Uses shared text">${esc(ad.primary_text)}</textarea></label>`
-          + input(ad, "headline", "Headline") + input(ad, "description", "Description") : ""}
         ${input(ad, "url", "Website URL", "Uses shared link")}
         <label>Button<select data-k="cta"><option value="">Shared button</option>${opts(CTAS, ad.cta)}</select></label>
       </div>
+      ${files ? `<details class="more" data-texts="${i}"${ad._textOpen ? " open" : ""}><summary>Ad text · <span class="tsum">${esc(textSummary(ad))}</span></summary>
+        <p class="hint" style="margin-top:0">Fill these to give this ad its own text instead of the shared text. A text type you leave empty here (say, descriptions) still uses the shared ones.</p>
+        <div class="texts">${textBlock(k => `data-k="${k}"`, ad, "Uses shared text")}</div></details>` : ""}
       ${files && ad.assets.length === 1 && isVideo(ad.assets[0].file_name) ? `<div class="row"><label>Custom thumbnail (optional) ${esc(ad.thumb_name)}<input type="file" data-thumb="${i}" accept=".jpg,.jpeg,.png"></label></div>` : ""}
     </div>`;
   }).join("") || `<p class="hint" style="margin-top:14px">No ads yet.</p>`;
@@ -402,7 +419,12 @@ function updateSummary() {
 $("ads").addEventListener("input", e => {
   const box = e.target.closest(".ad"), k = e.target.dataset.k;
   if (box && k) ads[box.dataset.i][k] = e.target.value;
+  const sum = TEXT_KEYS.includes(k) && box.querySelector(".tsum");
+  if (sum) sum.textContent = textSummary(ads[box.dataset.i]);
 });
+$("ads").addEventListener("toggle", e => {  // remember which ads have their text open
+  if (e.target.dataset?.texts !== undefined) ads[e.target.dataset.texts]._textOpen = e.target.open;
+}, true);
 $("ads").addEventListener("change", async e => {
   const box = e.target.closest(".ad"); if (!box) return;
   const ad = ads[box.dataset.i];
@@ -495,7 +517,7 @@ $("csv").onchange = async e => {
   const cols = ["name","type",...Object.keys(CSV_SLOTS).filter(Boolean),...FIELDS.slice(2)];
   const row = r => cols.map(c => { const v = String(r[c] ?? ""); return /[",]/.test(v) ? `"${v}"` : v; }).join(",");
   $("tpl").href = URL.createObjectURL(new Blob([[cols.join(","),
-    row({name:"Diwali static", type:"creative", file_1x1:"diwali_1x1.jpg", file_4x5:"diwali_4x5.jpg", file_reel:"diwali_reel.jpg", file_story:"diwali_story.jpg", file_landscape:"diwali_1200x628.jpg", primary_text:"Big offer, today only", headline:"Order now", url:"https://example.com", cta:"ORDER_NOW"}),
+    row({name:"Diwali static", type:"creative", file_1x1:"diwali_1x1.jpg", file_4x5:"diwali_4x5.jpg", file_reel:"diwali_reel.jpg", file_story:"diwali_story.jpg", file_landscape:"diwali_1200x628.jpg", primary_text:"Big offer, today only", primary_text_2:"Your favourites, delivered fast", primary_text_3:"Don't miss today's deal", headline:"Order now", headline_2:"Today only", description:"Free delivery", description_2:"Limited time", url:"https://example.com", cta:"ORDER_NOW"}),
     row({name:"Creator reel", type:"partnership_code", url:"https://example.com", cta:"SHOP_NOW", ad_code:"PASTE_CODE", identity:"3"})].join("\n") + "\n"], {type:"text/csv"}));
 }
 
@@ -612,7 +634,10 @@ function spec() {
   }
   return {account_id:$("account").value, mode:mode(), adset_ids:[...chosen.keys()], campaign:read("c"), adset, ads: ads.map(ad => {
     const merged = {...ad, assets: usesFiles(ad) ? (ad.assets || []).filter(a => a.slot) : []};
-    for (const [k, v] of Object.entries(defaults)) merged[k] ||= v;
+    delete merged._textOpen;
+    // Each text type comes whole from the ad or whole from the shared text, never mixed.
+    for (const f of Object.keys(TEXTS)) if (!textCount(ad, f)) textKeys(f).forEach(k => { merged[k] = defaults[k] || ""; });
+    for (const [k, v] of Object.entries(defaults)) if (!TEXT_KEYS.includes(k)) merged[k] ||= v;
     return merged;
   })};
 }
@@ -639,7 +664,9 @@ $("preview").onclick = async () => {
     const r = await api("/api/preview", {spec:spec()});
     if (r.errors) return showMessage("bad", "Fix these first:", r.errors);
     const count = what => r.calls.filter(c => c.endpoint.endsWith("/" + what)).length;
-    const lines = ads.map(ad => `${ad.name || "Unnamed ad"}: ${usesFiles(ad) ? ad.assets.filter(a => a.slot).map(a => SLOT_NAMES[a.slot]).join(", ") : TYPES[ad.type]}`);
+    const sent = spec().ads;
+    const lines = ads.map((ad, i) => `${ad.name || "Unnamed ad"}: ${usesFiles(ad) ? ad.assets.filter(a => a.slot).map(a => SLOT_NAMES[a.slot]).join(", ")
+      + " · " + Object.entries(TEXTS).map(([f, [, many]]) => `${textCount(sent[i], f)} ${many.toLowerCase()}`).join(", ") : TYPES[ad.type]}`);
     showMessage("ok", `Everything looks complete. This will create ${[count("campaigns") && "1 campaign", count("adsets") && `${count("adsets")} ad set(s)`, `${count("ads")} ad(s)`].filter(Boolean).join(", ")}, all paused, and upload ${count("adimages") + count("advideos")} file(s). Meta still reviews everything when you create it.`, lines);
     $("out").insertAdjacentHTML("beforeend", `<details class="more"><summary>Show technical details</summary><pre>${esc(JSON.stringify(r.calls, null, 2))}</pre></details>`);
   } catch (e) { showMessage("bad", e.message); }
@@ -653,7 +680,7 @@ function showRun(state) {
     : state.status === "stopped" ? "Stopped" : failed ? "Finished with some problems" : "Done. Your ads are created and paused.";
   $("resultCard").hidden = false;
   $("out").innerHTML = `<div class="notice ${state.error || failed ? "bad" : running ? "info" : "ok"}"><b>${title}</b><br>${done} of ${state.total ?? "?"} ads created${failed ? `, ${failed} failed. Fix them and press Retry` : ""}.${state.error ? `<br>${esc(state.error)}` : ""}</div>`
-    + `<ul class="results">${rows.map(r => `<li><span class="chip ${r.ad_id ? "ok" : r.error ? "bad" : ""}">${r.ad_id ? "Created" : r.error ? "Failed" : esc(r.step)}</span><span><b>${esc(r.name)}</b><br><span class="${r.error ? "bad" : "muted"}">${esc(r.error || (r.ad_id ? "Ad ID " + r.ad_id : "Working…"))}</span></span></li>`).join("")}</ul>`
+    + `<ul class="results">${rows.map(r => `<li><span class="chip ${r.ad_id ? "ok" : r.error ? "bad" : ""}">${r.ad_id ? "Created" : r.error ? "Failed" : esc(r.step)}</span><span><b>${esc(r.name)}</b><br><span class="${r.error ? "bad" : "muted"}">${esc(r.error || (r.ad_id ? "Ad ID " + r.ad_id : "Working…"))}</span>${r.note ? `<br><span class="bad">${esc(r.note)}</span>` : ""}</span></li>`).join("")}</ul>`
     + (state.campaign_id ? `<p class="hint" style="margin-top:12px">Campaign ID ${esc(state.campaign_id)}. Check it in Ads Manager before activating.</p>` : "");
   activated = !!state.activated;
   $("launch").disabled = running || activated;
@@ -714,6 +741,7 @@ $("activate").onclick = async () => {
 $("reset").onclick = () => { localStorage.removeItem("runId"); localStorage.removeItem("runState"); location.reload(); };
 
 // ---- Start ----
+$("sharedTexts").innerHTML = textBlock(k => `id="d_${k}"`);
 $("d_cta").innerHTML = '<option value="">Automatic (Install for apps, else Learn more)</option>' + opts(CTAS);
 syncObjective(); render();
 $("settingsForm").onsubmit = async e => {

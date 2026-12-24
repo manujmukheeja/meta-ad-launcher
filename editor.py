@@ -43,7 +43,12 @@ MONEY = {"daily_budget", "lifetime_budget", "spend_cap", "bid_amount", "daily_mi
 STATUSES = {"ACTIVE", "PAUSED", "ARCHIVED", "DELETED"}
 BID_STRATEGIES = {"LOWEST_COST_WITHOUT_CAP", "LOWEST_COST_WITH_BID_CAP", "COST_CAP",
                   "LOWEST_COST_WITH_MIN_ROAS"}
-COPY_KEYS = {"primary_text", "headline", "description", "link", "cta", "url_tags", "identity"}
+# Text options: option 1 is the plain key, then primary_text_2 ... primary_text_5 and so on.
+TEXT_SPEC = {"primary_text": ("bodies", "message", "message"),
+             "headline": ("titles", "name", "title"),
+             "description": ("descriptions", "description", "link_description")}
+TEXT_KEYS = {f: [f] + [f"{f}_{n}" for n in range(2, 6)] for f in TEXT_SPEC}
+COPY_KEYS = {"link", "cta", "url_tags", "identity"} | {k for ks in TEXT_KEYS.values() for k in ks}
 IDENTITIES = {"1", "2", "3"}  # branded_content ad_format: 1 both accounts, 2 first only, 3 dynamic
 CTAS = {"INSTALL_MOBILE_APP", "USE_APP", "PLAY_GAME", "SHOP_NOW", "ORDER_NOW", "BUY_NOW",
         "LEARN_MORE", "SIGN_UP", "DOWNLOAD", "BOOK_TRAVEL", "GET_OFFER", "SUBSCRIBE",
@@ -179,6 +184,10 @@ def check(change):
             return "Link must start with https://"
         if any(k in copy and not str(copy[k]).strip() for k in ("primary_text", "link")):
             return "Primary text and link can't be empty"
+        for f, keys in TEXT_KEYS.items():
+            limit = 1024 if f == "primary_text" else 255
+            if any(len(str(copy.get(k) or "")) > limit for k in keys):
+                return f"{f.replace('_', ' ').capitalize()} options can be at most {limit} characters"
         if "identity" in copy and str(copy["identity"]) not in IDENTITIES:
             return "Identity must be dynamic, both accounts or first account only"
     if "creative_id" in fields and not str(fields["creative_id"]).isdigit():
@@ -315,16 +324,15 @@ def read_copy(c):
            "permalink": c.get("instagram_permalink_url", ""), "editable": True, "note": "",
            "partnership": is_partnership(c),
            "identity": str((c.get("branded_content") or {}).get("ad_format") or "")}
+    for keys in TEXT_KEYS.values():
+        out.update({k: "" for k in keys})
     if afs:
         out.update(kind="asset_feed",
-                   primary_text=_first(afs.get("bodies"), "text"),
-                   headline=_first(afs.get("titles"), "text"),
-                   description=_first(afs.get("descriptions"), "text"),
                    link=_first(afs.get("link_urls"), "website_url"),
                    cta=(afs.get("call_to_action_types") or [""])[0])
-        more = max(len(afs.get(k) or []) for k in ("bodies", "titles", "descriptions"))
-        if more > 1:
-            out["note"] = f"This ad has {more} text options; edits change the first one."
+        for f, (key, _, _) in TEXT_SPEC.items():
+            for k, item in zip(TEXT_KEYS[f], afs.get(key) or []):
+                out[k] = (item or {}).get("text", "")
     elif oss.get("link_data") or oss.get("video_data"):
         d = oss.get("link_data") or oss["video_data"]
         cta = d.get("call_to_action") or {}
@@ -362,6 +370,42 @@ def _clean_media(d):
     return d
 
 
+def _to_text_feed(oss):
+    """A one-text link or video creative as an asset feed, which can hold up to 5 of each
+    text. Returns the trimmed story spec and the feed."""
+    video = "video_data" in oss
+    d = oss["video_data" if video else "link_data"]
+    cta = d.get("call_to_action") or {}
+    value = cta.get("value") or {}
+    link = value.get("link") or d.get("link")
+    if not link:
+        raise MetaError("This ad has no link, so it can't take several text options")
+    link_url = {"website_url": link}
+    if value.get("app_link"):
+        link_url["deeplink_url"] = value["app_link"]
+    afs = {"ad_formats": ["SINGLE_VIDEO" if video else "SINGLE_IMAGE"],
+           "optimization_type": "DEGREES_OF_FREEDOM", "link_urls": [link_url],
+           "call_to_action_types": [cta.get("type") or "LEARN_MORE"]}
+    if video:
+        item = {"video_id": d["video_id"]}
+        if d.get("image_hash"):
+            item["thumbnail_hash"] = d["image_hash"]
+        elif d.get("image_url"):
+            item["thumbnail_url"] = d["image_url"]
+        afs["videos"] = [item]
+    elif d.get("image_hash"):
+        afs["images"] = [{"hash": d["image_hash"]}]
+    else:
+        raise MetaError("This ad's image can't be reused for several text options")
+    for f, (key, link_field, video_field) in TEXT_SPEC.items():
+        text = d.get(video_field if video else link_field)
+        if text:
+            afs[key] = [{"text": text}]
+    story = {k: oss[k] for k in ("page_id", "instagram_user_id", "instagram_actor_id")
+             if oss.get(k)}
+    return story, afs
+
+
 def build_creative(c, copy):
     """A new creative: the old one with the changed text, link, button or URL parameters."""
     oss = json_copy(c.get("object_story_spec"))
@@ -384,16 +428,34 @@ def build_creative(c, copy):
             out["branded_content"] = branded
         if not oss and not afs:
             return _creator_post(c, out, copy)
+    if oss and not afs and (oss.get("link_data") or oss.get("video_data")) and any(
+            str(copy.get(k) or "").strip() for keys in TEXT_KEYS.values() for k in keys[1:]):
+        # Adding a 2nd text option to a one-text ad: it becomes a text-options creative.
+        oss, afs = _to_text_feed(oss)
     if afs:
         def first(key, field, value):
             items = afs.setdefault(key, [{}])
             items[0] = {**(items[0] if items else {}), field: value}
-        for k, (key, field) in {"primary_text": ("bodies", "text"),
-                                "headline": ("titles", "text"),
-                                "description": ("descriptions", "text"),
-                                "link": ("link_urls", "website_url")}.items():
-            if k in copy:
-                first(key, field, copy[k])
+        if "link" in copy:
+            first("link_urls", "website_url", copy["link"])
+        for f, (key, _, _) in TEXT_SPEC.items():
+            if not any(k in copy for k in TEXT_KEYS[f]):
+                continue
+            items = list(afs.get(key) or [])
+            items += [{}] * (5 - len(items))
+            for n, k in enumerate(TEXT_KEYS[f]):
+                if k in copy:
+                    items[n] = {**(items[n] or {}), "text": str(copy[k]).strip()}
+            kept, seen = [], set()
+            for item in items:
+                text = (item or {}).get("text", "").strip()
+                if text and text not in seen:
+                    seen.add(text)
+                    kept.append(item)
+            if kept:
+                afs[key] = kept
+            else:
+                afs.pop(key, None)
         if "cta" in copy:
             afs["call_to_action_types"] = [copy["cta"]]
         for img in afs.get("images") or []:

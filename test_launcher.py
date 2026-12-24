@@ -238,10 +238,33 @@ class AdCopyTests(unittest.TestCase):
     def test_asset_feed_first_text_changes(self):
         c = {"id": "1", "asset_feed_spec": {"bodies": [{"text": "a"}, {"text": "b"}],
                                             "images": [{"hash": "h", "url": "u"}]}}
-        self.assertIn("2 text options", editor.read_copy(c)["note"])
+        self.assertEqual(editor.read_copy(c)["primary_text_2"], "b")
         afs = editor.build_creative(c, {"primary_text": "z"})["asset_feed_spec"]
         self.assertEqual(afs["bodies"], [{"text": "z"}, {"text": "b"}])
         self.assertNotIn("url", afs["images"][0])
+
+    def test_text_options_added_removed_and_deduped(self):
+        c = {"id": "1", "asset_feed_spec": {"bodies": [{"text": "a"}, {"text": "b"}],
+                                            "titles": [{"text": "t", "adlabels": [{"name": "x"}]}],
+                                            "images": [{"hash": "h"}]}}
+        afs = editor.build_creative(c, {"primary_text_2": "", "primary_text_3": "c",
+                                        "primary_text_4": "a", "headline_2": "u"})["asset_feed_spec"]
+        self.assertEqual(afs["bodies"], [{"text": "a"}, {"text": "c"}])
+        self.assertEqual(afs["titles"], [{"text": "t", "adlabels": [{"name": "x"}]}, {"text": "u"}])
+
+    def test_second_text_turns_one_text_ad_into_options(self):
+        out = editor.build_creative(self.LINK, {"primary_text_2": "second", "headline_2": "H2"})
+        afs = out["asset_feed_spec"]
+        self.assertEqual(out["object_story_spec"], {"page_id": "2"})
+        self.assertEqual(afs["bodies"], [{"text": "old"}, {"text": "second"}])
+        self.assertEqual(afs["titles"], [{"text": "H"}, {"text": "H2"}])
+        self.assertEqual((afs["images"], afs["call_to_action_types"], afs["link_urls"]),
+                         ([{"hash": "h"}], ["SHOP_NOW"], [{"website_url": "https://a.com"}]))
+        self.assertEqual(afs["optimization_type"], "DEGREES_OF_FREEDOM")
+        ok = {"level": "ad", "id": "5", "op": "update", "fields": {"copy": {"primary_text_2": "x"}}}
+        self.assertIsNone(editor.check(ok))
+        ok["fields"]["copy"] = {"headline_3": "x" * 300}
+        self.assertIn("255", editor.check(ok))
 
     PA_POST = {"id": "7", "name": "PA", "object_id": "2", "source_instagram_media_id": "555",
                "call_to_action_type": "INSTALL_MOBILE_APP", "link_url": "https://play.google.com/x",
@@ -402,6 +425,54 @@ class SizeTests(unittest.TestCase):
 
     def test_single_file_stays_simple(self):
         self.assertNotIn("asset_feed_spec", self.creative(SIZES[:1]))
+
+    FIVE = {**{f"primary_text_{n}": f"P{n}" for n in range(2, 6)},
+            **{f"headline_{n}": f"H{n}" for n in range(1, 6)}, "headline": "H1",
+            **{f"description_{n}": f"D{n}" for n in range(2, 6)}, "description": "D1"}
+
+    def test_five_texts_on_one_file(self):
+        c = self.creative(SIZES[:1], **self.FIVE)
+        feed = c["asset_feed_spec"]
+        self.assertEqual([b["text"] for b in feed["bodies"]], ["Hi", "P2", "P3", "P4", "P5"])
+        self.assertEqual(len(feed["titles"]), 5)
+        self.assertEqual(len(feed["descriptions"]), 5)
+        self.assertEqual(feed["ad_formats"], ["SINGLE_IMAGE"])
+        self.assertEqual(list(feed["images"][0]), ["hash"])
+        self.assertEqual(c["object_story_spec"], {"page_id": "2", "instagram_user_id": "3"})
+        self.assertEqual(feed["optimization_type"], "DEGREES_OF_FREEDOM")
+
+    def test_five_texts_with_five_sizes(self):
+        feed = self.creative(SIZES, **self.FIVE)["asset_feed_spec"]
+        self.assertEqual(feed["optimization_type"], "PLACEMENT")
+        self.assertEqual(len(feed["bodies"]), 5)
+        self.assertEqual(len(feed["descriptions"]), 5)
+
+    def test_one_video_with_text_options(self):
+        feed = self.creative([{"file_id": "v", "file_name": "b.mp4", "slot": "square"}],
+                             headline="One", headline_2="Other")["asset_feed_spec"]
+        self.assertEqual(feed["ad_formats"], ["SINGLE_VIDEO"])
+        self.assertIn("video_id", feed["videos"][0])
+        self.assertEqual(feed["titles"], [{"text": "One"}, {"text": "Other"}])
+        self.assertEqual(feed["bodies"], [{"text": "Hi"}])
+
+    def test_refused_text_options_fall_back_to_one_text(self):
+        class NoOptions(launcher.DryRunClient):
+            def post(self, path, params, files=None):
+                if path.endswith("/adcreatives") and "asset_feed_spec" in params:
+                    raise MetaError("Invalid parameter", 100, 1)
+                return super().post(path, params, files)
+
+        client = NoOptions()
+        state = run(client, spec(ad(1, "creative", assets=SIZES[:1], primary_text="Hi", **self.FIVE)))
+        entry = state["ads"]["1"]
+        self.assertEqual(entry["step"], "done")
+        self.assertIn("only the first", entry["note"])
+        made = [c["payload"] for c in client.calls if c["endpoint"].endswith("adcreatives")][-1]
+        self.assertEqual(made["object_story_spec"]["link_data"]["name"], "H1")
+
+    def test_long_option_is_caught(self):
+        long = ad(1, "creative", assets=SIZES[:1], primary_text="Hi", primary_text_2="x" * 1100)
+        self.assertEqual(len(launcher.validate(spec(long), CFG)), 1)
 
     def test_size_mistakes_are_caught(self):
         mixed = SIZES[:1] + [{"file_id": "v", "file_name": "b.mp4", "slot": "reel"}]

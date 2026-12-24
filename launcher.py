@@ -48,6 +48,41 @@ PLACEMENTS = {
 }
 SLOTS = {"square", "feed", "reel", "story", "vertical", "landscape"}  # vertical = reel + story
 
+# Meta takes up to 5 of each text; option 1 is the plain field, then field_2 ... field_5.
+TEXT_OPTIONS = 5
+TEXT_FIELDS = {"primary_text": ("bodies", 2200), "headline": ("titles", 255),
+               "description": ("descriptions", 255)}
+
+
+def text_keys(field):
+    return [field] + [f"{field}_{n}" for n in range(2, TEXT_OPTIONS + 1)]
+
+
+def texts(ad, field):
+    """The ad's filled-in options for one text field, in order, without repeats."""
+    out = []
+    for key in text_keys(field):
+        value = str(ad.get(key) or "").strip()
+        if value and value not in out:
+            out.append(value)
+    return out
+
+
+def has_text_options(ad):
+    return any(len(texts(ad, f)) > 1 for f in TEXT_FIELDS)
+
+
+def first_text_only(ad):
+    """A copy of the ad with only the first option of each text."""
+    out = dict(ad)
+    for field in TEXT_FIELDS:
+        options = texts(ad, field)
+        for key in text_keys(field):
+            out.pop(key, None)
+        if options:
+            out[field] = options[0]
+    return out
+
 
 def slots_of(asset):
     return ["reel", "story"] if asset.get("slot") == "vertical" else [asset.get("slot")]
@@ -158,6 +193,14 @@ def _validate_ads(ads, cfg, needs_url):
             errors.append(f"{label}: website URL must start with https://")
         if kind in FILE_TYPES:
             errors += [f"{label}: {e}" for e in _asset_problems(ad_assets(ad))]
+            feed = has_text_options(ad) or len(ad_assets(ad)) > 1
+            for field, (_, limit) in TEXT_FIELDS.items():
+                if field == "primary_text":
+                    limit = 1024 if feed else 2200  # Meta's limits with and without options
+                for n, value in enumerate(texts(ad, field), 1):
+                    if len(value) > limit:
+                        errors.append(f"{label}: {field.replace('_', ' ')} {n} is longer than "
+                                      f"{limit} characters")
         if kind == "partnership_code" and not ad.get("ad_code", "").strip():
             errors.append(f"{label}: paste the creator's partnership ad code")
         if kind == "partnership_post" and not ad.get("ig_media_id", "").strip().isdigit():
@@ -296,18 +339,56 @@ def creative_payload(ad, cfg, media, app=None):
         out["asset_feed_spec"] = _placement_spec(ad, media["assets"], link, cta)
         return out
     single = media["assets"][0]
+    if has_text_options(ad):
+        out["asset_feed_spec"] = _text_options_spec(ad, single, link, cta)
+        return out
+    first = {f: (texts(ad, f) or [None])[0] for f in TEXT_FIELDS}
     if "video_id" in single:
         story["video_data"] = _clean({
             "video_id": single["video_id"], "image_url": single.get("thumb_url"),
-            "image_hash": single.get("thumb_hash"), "message": ad.get("primary_text"),
-            "title": ad.get("headline"), "link_description": ad.get("description"),
+            "image_hash": single.get("thumb_hash"), "message": first["primary_text"],
+            "title": first["headline"], "link_description": first["description"],
             "call_to_action": cta})
     else:
         story["link_data"] = _clean({
             "image_hash": single["image_hash"], "link": link,
-            "message": ad.get("primary_text"), "name": ad.get("headline"),
-            "description": ad.get("description"), "call_to_action": cta})
+            "message": first["primary_text"], "name": first["headline"],
+            "description": first["description"], "call_to_action": cta})
     return out
+
+
+def _feed_basics(link, cta, video):
+    link_url = {"website_url": link}
+    if cta["value"].get("app_link"):
+        link_url["deeplink_url"] = cta["value"]["app_link"]
+    return {"ad_formats": ["SINGLE_VIDEO" if video else "SINGLE_IMAGE"],
+            "link_urls": [link_url], "call_to_action_types": [cta["type"]]}
+
+
+def _add_texts(out, ad):
+    for field, (key, _) in TEXT_FIELDS.items():
+        options = texts(ad, field)
+        if options:
+            out[key] = [{"text": t} for t in options]
+    return out
+
+
+def _text_options_spec(ad, single, link, cta):
+    """One file with several primary texts, headlines or descriptions: Meta shows each
+    person the mix it expects to work best (Ads Manager's 'multiple text options')."""
+    video = "video_id" in single
+    out = _feed_basics(link, cta, video)
+    out["optimization_type"] = "DEGREES_OF_FREEDOM"
+    if video:
+        item = {"video_id": single["video_id"]}
+        if single.get("thumb_hash"):
+            item["thumbnail_hash"] = single["thumb_hash"]
+        else:
+            item["thumbnail_url"] = single.get("thumb_url")
+        out["videos"] = [item]
+    else:
+        out["images"] = [{"hash": single["image_hash"]}]
+    return _add_texts(out, ad)
 
 
 def _placement_spec(ad, assets, link, cta):
@@ -334,18 +415,10 @@ def _placement_spec(ad, assets, link, cta):
         tags = [{"name": n} for n in labels]
         items.append({"video_id": a["video_id"], "thumbnail_url": a["thumb_url"], "adlabels": tags}
                      if video else {"hash": a["image_hash"], "adlabels": tags})
-    link_url = {"website_url": link}
-    if cta["value"].get("app_link"):
-        link_url["deeplink_url"] = cta["value"]["app_link"]
-    out = {"ad_formats": ["SINGLE_VIDEO" if video else "SINGLE_IMAGE"],
-           "optimization_type": "PLACEMENT", "videos" if video else "images": items,
-           "link_urls": [link_url], "call_to_action_types": [cta["type"]],
-           "asset_customization_rules": rules}
-    for key, field in (("bodies", "primary_text"), ("titles", "headline"),
-                       ("descriptions", "description")):
-        if ad.get(field):
-            out[key] = [{"text": ad[field]}]
-    return out
+    out = _feed_basics(link, cta, video)
+    out.update({"optimization_type": "PLACEMENT", "videos" if video else "images": items,
+                "asset_customization_rules": rules})
+    return _add_texts(out, ad)
 
 
 def _identity(ad):
@@ -451,8 +524,14 @@ def launch(client, cfg, spec, state, file_path, save, currency, targets=None):
                     entry["step"] = "creating"
                     save(state)
                     if creative_key not in state["creatives"]:
+                        notes = []
                         state["creatives"][creative_key] = _create_creative(
-                            client, account, cfg, ad, media, app, state["media"])
+                            client, account, cfg, ad, media, app, state["media"], notes)
+                        if notes:
+                            state.setdefault("notes", {})[creative_key] = notes[0]
+                    note = state.get("notes", {}).get(creative_key)
+                    if note:
+                        entry["note"] = note
                     entry["ad_id"] = client.post(f"{account}/ads", {
                         "name": ad["name"].strip(), "adset_id": entry["adset_id"],
                         "creative": {"creative_id": state["creatives"][creative_key]},
@@ -475,11 +554,22 @@ def launch(client, cfg, spec, state, file_path, save, currency, targets=None):
 IG_VIDEO_NOT_ON_FACEBOOK = 1815279
 
 
-def _create_creative(client, account, cfg, ad, media, app, cache):
+TEXT_FALLBACK_NOTE = ("Meta refused several text options for this ad, so it was made with "
+                      "only the first primary text, headline and description. Meta said: ")
+
+
+def _create_creative(client, account, cfg, ad, media, app, cache, notes=None):
     payload = creative_payload(ad, cfg, media, app)
     try:
         return client.post(f"{account}/adcreatives", payload)["id"]
     except MetaError as e:
+        if ad["type"] in FILE_TYPES and has_text_options(ad):
+            # Better one ad with one text than no ad; the note says what happened.
+            single = creative_payload(first_text_only(ad), cfg, media, app)
+            creative_id = client.post(f"{account}/adcreatives", single)["id"]
+            if notes is not None:
+                notes.append(TEXT_FALLBACK_NOTE + str(e))
+            return creative_id
         if e.subcode != IG_VIDEO_NOT_ON_FACEBOOK or \
                 ad["type"] not in ("partnership_code", "partnership_post"):
             raise

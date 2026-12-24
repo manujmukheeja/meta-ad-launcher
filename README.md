@@ -60,7 +60,7 @@ The **Bulk editor** tab works like Google Ads Editor:
    - **Ad sets:** name, status, budget, bid strategy, bid cap or cost goal, minimum ROAS, ad set
      minimum and maximum spend, start and end, countries, ages, gender, custom audiences to
      include or exclude (pick them by name), Advantage+ audience, and placements.
-   - **Ads:** name, status, primary text, headline, description, link, button, URL parameters,
+   - **Ads:** name, status, up to 5 primary texts, headlines and descriptions, link, button, URL parameters,
      or switching to another creative. Press **Load ad text** first. Meta doesn't allow
      changing a creative, so the editor makes a changed copy and points the ad at it; the ad
      is reviewed again and its learning restarts. Ads that use an existing post or a
@@ -94,6 +94,17 @@ brand-new ads (use the Launch tab's "Add creatives to existing ad sets").
 | My file + creator | Your image or video and the creator's Instagram username |
 
 The creator must have approved your brand (account level) or that post.
+
+**Text options.** Every ad that uses your files (statics, videos and "my creatives + creator"
+partnership ads) can carry up to **5 primary texts, 5 headlines and 5 descriptions**. Meta mixes
+them and shows each person the combination it expects to work best. Fill them once in **Shared
+text and link**, or open **Ad text** on an ad to give it its own. A text type an ad leaves empty
+uses the shared ones. In a CSV, use the columns `primary_text` ... `primary_text_5`,
+`headline` ... `headline_5` and `description` ... `description_5`. If Meta refuses the options
+for an ad, the launcher still makes the ad with the first text of each and shows a note saying
+so. Partnership ads made from a creator's post or ad code keep the creator's caption, so text
+options don't apply to them. In the bulk editor every ad shows Primary text 1-5, Headline 1-5
+and Description 1-5. Adding a 2nd option to a one-text ad turns on text options for it.
 
 Every partnership ad uses **dynamic identity** by default (Meta picks whether to lead with the
 creator or the brand). Each ad has an **Identity** menu to switch to both accounts or the first
